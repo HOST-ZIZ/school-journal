@@ -2,33 +2,98 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <title>Сводная ведомость — АСУ РСО</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>АСУ РСО. Сводная ведомость</title>
     <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-        body { background: #f8fafc; color: #0f172a; }
-        header { background: #1e3a8a; color: white; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
-        .container { max-width: 1400px; margin: 24px auto; padding: 0 16px; }
-        .filter-bar { background: white; padding: 18px; border-radius: 10px; border: 1px solid #e2e8f0; display: flex; gap: 15px; align-items: flex-end; margin-bottom: 20px; }
-        .form-group { flex: 1; }
-        label { display: block; font-size: 12px; font-weight: bold; color: #64748b; margin-bottom: 5px; }
-        select { width: 100%; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; }
-        .card { background: white; padding: 20px; border-radius: 10px; border: 1px solid #e2e8f0; box-shadow: 0 2px 4px rgba(0,0,0,0.02); }
-        table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: center; margin-top: 10px; }
-        th, td { border: 1px solid #cbd5e1; padding: 8px; }
-        th { background: #eff6ff; color: #1e3a8a; }
-        td.student-col { text-align: left; padding-left: 12px; font-weight: bold; }
-        .nav-link { color: #93c5fd; text-decoration: none; font-weight: bold; font-size: 13px; margin-right: 15px; }
-        .logout { background: #ef4444; color: white; padding: 6px 12px; border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: bold; }
+        * { box-sizing: border-box; }
+        body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; font-size: 12px; margin: 0; background: #fff; color: #2b3540; }
+
+        .top-header { background: linear-gradient(to bottom, #6ca3d8 0%, #4b84bd 100%); color: #fff; padding: 8px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+        .brand-wrap { display: flex; align-items: center; gap: 10px; }
+        .brand-logo { width: 34px; height: 34px; background: #fff; color: #1c5a99; border-radius: 3px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: bold; font-size: 8px; line-height: 1; box-shadow: 0 1px 2px rgba(0,0,0,0.18); }
+        .brand-logo .bars { display: flex; align-items: flex-end; gap: 2px; height: 14px; margin-bottom: 2px; }
+        .brand-logo .bars span { display: block; width: 4px; background: #1c5a99; }
+        .brand-text { line-height: 1.25; }
+        .brand-title { font-size: 11px; opacity: 0.92; letter-spacing: 0.3px; }
+        .brand-school { font-size: 15px; font-weight: 600; }
+        .user-block { display: flex; align-items: center; gap: 10px; font-size: 12px; }
+        .user-sep { width: 1px; height: 14px; background: rgba(255,255,255,0.45); }
+        .user-block a { color: #fff; text-decoration: none; font-weight: 500; }
+        .user-block a:hover { text-decoration: underline; }
+
+        .nav-toolbar { background: #2f69a3; padding: 0 16px; display: flex; gap: 4px; flex-wrap: wrap; border-top: 1px solid rgba(255,255,255,0.2); border-bottom: 1px solid #245382; }
+        .nav-toolbar a { color: #e8f1fa; text-decoration: none; font-size: 12px; padding: 7px 12px; display: inline-block; border-bottom: 2px solid transparent; }
+        .nav-toolbar a:hover { background: rgba(255,255,255,0.1); color: #fff; }
+        .nav-toolbar a.active { color: #fff; font-weight: 600; border-bottom: 2px solid #fff; background: rgba(255,255,255,0.08); }
+
+        .page-title-bar { background: #e1ebf4; border-bottom: 1px solid #cbd9e6; padding: 10px 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+        .page-title-left { display: flex; align-items: center; gap: 10px; }
+        .arrow-back { color: #fff; background: #c1d5e8; border-radius: 50%; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: bold; text-decoration: none; }
+        .page-heading { font-size: 20px; font-weight: 400; color: #4678a8; }
+        .page-subtitle { color: #5a748e; font-size: 11px; }
+
+        .container { padding: 12px 18px 24px; }
+
+        .filter-bar { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-end; margin-bottom: 16px; }
+        .form-group { display: flex; flex-direction: column; gap: 4px; min-width: 190px; }
+        label { font-size: 12px; font-weight: 600; color: #2b3540; }
+        select { height: 30px; padding: 4px 8px; border: 1px solid #d0d7de; background: #f4f6f8; color: #2b3540; border-radius: 2px; font-size: 12px; font-family: inherit; outline: none; }
+        select:focus { background: #fff; border-color: #4b84bd; }
+
+        .card { background: #fff; }
+        .card h3 { font-size: 13px; font-weight: 600; color: #2f5578; margin: 0 0 10px 0; }
+        .table-wrap { width: 100%; overflow-x: auto; border-bottom: 8px solid #d9e6f2; position: relative; }
+        table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; text-align: center; }
+        th, td { border-right: 1px solid #cbd9e6; border-bottom: 1px solid #cbd9e6; padding: 6px 10px; }
+        thead tr:first-child th { border-top: 1px solid #cbd9e6; }
+        th:first-child, td:first-child { border-left: 1px solid #cbd9e6; }
+        th { background: #d8e5f2; color: #1f2d3d; font-weight: 600; }
+        td.student-col, th.student-col-h { position: sticky; left: 0; z-index: 2; text-align: left; padding-left: 10px; min-width: 210px; box-shadow: 2px 0 4px -2px rgba(47,105,163,0.25); }
+        th.student-col-h { z-index: 4; background: #d8e5f2; }
+        td.student-col { background: #fff; font-weight: 600; white-space: nowrap; }
+        tbody tr:hover td { background: #c9e2f5; }
+
+        .empty-state { border: 1px solid #cbd9e6; background: #f8fafc; color: #5a748e; padding: 28px; text-align: center; border-radius: 2px; font-size: 13px; }
     </style>
 </head>
 <body>
-<header>
-    <h1>📊 Сводная ведомость успеваемости класса</h1>
-    <div>
-        <a href="/teacher" class="nav-link">В Журнал ↗</a>
-        <span>{{ fio }}</span> | <a href="/logout" class="logout">Выйти</a>
+
+<div class="top-header">
+    <div class="brand-wrap">
+        <div class="brand-logo" aria-hidden="true">
+            <div class="bars"><span style="height:6px;"></span><span style="height:12px;"></span><span style="height:9px;"></span><span style="height:14px;"></span></div>
+            <span>АСУ</span>
+        </div>
+        <div class="brand-text">
+            <div class="brand-title">АСУ РСО</div>
+            <div class="brand-school">Локальный электронный журнал</div>
+        </div>
     </div>
-</header>
+    <div class="user-block">
+        <span><strong>{{ fio }}</strong></span>
+        <span class="user-sep"></span>
+        <a href="/logout">Выход</a>
+    </div>
+</div>
+
+<div class="nav-toolbar">
+    <a href="/teacher?class_id={{ selected_class or '' }}&period_id={{ selected_period or '' }}">Журнал</a>
+    <a href="/totals?class_id={{ selected_class or '' }}">Итоги</a>
+    <a href="/report" class="active">Отчёты</a>
+    {% if role == 'admin' %}
+        <a href="/schedule">Расписание</a>
+        <a href="/admin">Управление</a>
+    {% endif %}
+</div>
+
+<div class="page-title-bar">
+    <div class="page-title-left">
+        <a href="/teacher" class="arrow-back" title="В журнал">←</a>
+        <span class="page-heading">Сводная ведомость успеваемости класса</span>
+    </div>
+    <span class="page-subtitle">Средние баллы по всем предметам за выбранный период</span>
+</div>
+
 <div class="container">
     <form method="GET" class="filter-bar">
         <div class="form-group">
@@ -54,32 +119,34 @@
     {% if report_data %}
     <div class="card">
         <h3>Итоговые средние баллы по всем предметам за период</h3>
-        <table>
-            <thead>
-                <tr>
-                    <th style="width: 40px;">№</th>
-                    <th style="text-align: left; padding-left: 12px; min-width: 200px;">Ученик</th>
-                    {% for sub in subjects %}
-                    <th>{{ sub.name }}</th>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th style="width: 44px;">№</th>
+                        <th class="student-col-h">Ученик</th>
+                        {% for sub in subjects %}
+                        <th>{{ sub.name }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in report_data %}
+                    <tr>
+                        <td>{{ loop.index }}</td>
+                        <td class="student-col">{{ row.fio }}</td>
+                        {% for sub in subjects %}
+                        <td><b>{{ row.marks.get(sub.id, '-') }}</b></td>
+                        {% endfor %}
+                    </tr>
                     {% endfor %}
-                </tr>
-            </thead>
-            <tbody>
-                {% for row in report_data %}
-                <tr>
-                    <td>{{ loop.index }}</td>
-                    <td class="student-col">{{ row.fio }}</td>
-                    {% for sub in subjects %}
-                    <td><b>{{ row.marks.get(sub.id, '-') }}</b></td>
-                    {% endfor %}
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+                </tbody>
+            </table>
+        </div>
     </div>
     {% else %}
-    <div class="card" style="text-align: center; color: #64748b; padding: 40px;">
-        <h2>Выберите класс и период для формирования ведомости</h2>
+    <div class="empty-state">
+        Выберите класс и период для формирования ведомости
     </div>
     {% endif %}
 </div>
