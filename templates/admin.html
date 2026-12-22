@@ -2,59 +2,101 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <title>АСУ РСО. Администрирование</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>АСУ РСО. Управление школой</title>
     <style>
         * { box-sizing: border-box; }
-        body { font-family: Tahoma, Arial, sans-serif; font-size: 11px; margin: 0; background: #e9edf2; color: #333; }
-        .top-header { background: #1c609c; color: white; padding: 6px 15px; display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0f4370; }
-        .logo-title { font-size: 13px; font-weight: bold; }
-        .user-block a { color: #d0e4f7; text-decoration: none; font-size: 11px; margin-left: 10px; }
-        .nav-toolbar { background: #3b7bb5; padding: 4px 15px; display: flex; gap: 12px; }
-        .nav-toolbar a { color: #ffffff; text-decoration: none; font-size: 11px; padding: 2px 6px; }
-        .nav-toolbar a.active { background: #1c609c; font-weight: bold; border-radius: 2px; }
+        body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; font-size: 12px; margin: 0; background: #fff; color: #2b3540; }
 
-        .container { padding: 12px 15px; max-width: 1250px; }
+        .top-header { background: linear-gradient(to bottom, #6ca3d8 0%, #4b84bd 100%); color: #fff; padding: 8px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+        .brand-wrap { display: flex; align-items: center; gap: 10px; }
+        .brand-logo { width: 34px; height: 34px; background: #fff; color: #1c5a99; border-radius: 3px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: bold; font-size: 8px; line-height: 1; box-shadow: 0 1px 2px rgba(0,0,0,0.18); }
+        .brand-logo .bars { display: flex; align-items: flex-end; gap: 2px; height: 14px; margin-bottom: 2px; }
+        .brand-logo .bars span { display: block; width: 4px; background: #1c5a99; }
+        .brand-text { line-height: 1.25; }
+        .brand-title { font-size: 11px; opacity: 0.92; letter-spacing: 0.3px; }
+        .brand-school { font-size: 15px; font-weight: 600; }
+        .user-block { display: flex; align-items: center; gap: 10px; font-size: 12px; }
+        .user-sep { width: 1px; height: 14px; background: rgba(255,255,255,0.45); }
+        .user-block a { color: #fff; text-decoration: none; font-weight: 500; }
+        .user-block a:hover { text-decoration: underline; }
+
+        .nav-toolbar { background: #2f69a3; padding: 0 16px; display: flex; gap: 4px; flex-wrap: wrap; border-top: 1px solid rgba(255,255,255,0.2); border-bottom: 1px solid #245382; }
+        .nav-toolbar a { color: #e8f1fa; text-decoration: none; font-size: 12px; padding: 7px 12px; display: inline-block; border-bottom: 2px solid transparent; }
+        .nav-toolbar a:hover { background: rgba(255,255,255,0.1); color: #fff; }
+        .nav-toolbar a.active { color: #fff; font-weight: 600; border-bottom: 2px solid #fff; background: rgba(255,255,255,0.08); }
+
+        .page-title-bar { background: #e1ebf4; border-bottom: 1px solid #cbd9e6; padding: 10px 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+        .page-title-left { display: flex; align-items: center; gap: 10px; }
+        .arrow-back { color: #fff; background: #c1d5e8; border-radius: 50%; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: bold; text-decoration: none; }
+        .page-heading { font-size: 20px; font-weight: 400; color: #4678a8; }
+
+        .container { padding: 12px 18px 24px; max-width: 1300px; }
         .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
         @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
 
-        .card { background: #fff; border: 1px solid #8ba0b5; padding: 10px 12px; border-radius: 2px; margin-bottom: 14px; }
-        .card h3 { margin: 0 0 8px 0; font-size: 13px; color: #1c609c; border-bottom: 1px solid #dce6f1; padding-bottom: 4px; }
+        .card { background: #fff; border: 1px solid #cbd9e6; padding: 12px 14px; border-radius: 2px; margin-bottom: 14px; }
+        .card h3 { margin: -12px -14px 10px -14px; padding: 7px 14px; font-size: 12px; font-weight: 600; color: #1f2d3d; background: #d8e5f2; border-bottom: 1px solid #cbd9e6; }
 
         .form-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
-        input[type="text"], input[type="date"], select { font-size: 11px; padding: 3px 6px; border: 1px solid #7f9db9; background: #fff; }
-        button { font-size: 11px; padding: 3px 10px; cursor: pointer; border-radius: 2px; font-weight: bold; }
-        .btn-green { background: #28a745; color: #fff; border: 1px solid #1e7e34; }
-        .btn-blue { background: #1c609c; color: #fff; border: 1px solid #0f4370; }
-        .btn-gray { background: #e2e8f0; color: #333; border: 1px solid #94a3b8; }
-        .btn-red { background: #dc3545; color: #fff; border: 1px solid #b02a37; padding: 2px 6px; font-size: 10px; }
+        input[type="text"], input[type="date"], select { height: 28px; font-size: 12px; padding: 3px 6px; border: 1px solid #d0d7de; background: #f4f6f8; color: #2b3540; border-radius: 2px; font-family: inherit; outline: none; }
+        input[type="text"]:focus, input[type="date"]:focus, select:focus { background: #fff; border-color: #4b84bd; }
+        button { height: 28px; font-size: 12px; padding: 0 12px; cursor: pointer; border-radius: 2px; font-weight: 600; font-family: inherit; }
+        .btn-green { background: #4b84bd; color: #fff; border: 1px solid #356ca3; }
+        .btn-green:hover { background: #3b73ab; }
+        .btn-blue { background: #2f80cc; color: #fff; border: 1px solid #2063a3; }
+        .btn-blue:hover { background: #236cb0; }
+        .btn-gray { background: #f2f6fa; color: #1f4f7f; border: 1px solid #9ab8d5; }
+        .btn-gray:hover { background: #e1ecf6; }
+        .btn-red { background: #dc3545; color: #fff; border: 1px solid #b02a37; padding: 0 7px; height: 22px; font-size: 11px; }
 
+        .table-wrap { width: 100%; overflow-x: auto; }
         table { width: 100%; border-collapse: collapse; margin-top: 6px; }
-        th, td { border: 1px solid #b8cce4; padding: 4px 6px; text-align: left; font-size: 11px; }
-        th { background: #dce6f1; font-weight: bold; }
+        th, td { border: 1px solid #cbd9e6; padding: 5px 8px; text-align: left; font-size: 12px; }
+        th { background: #e8f1f9; font-weight: 600; color: #1f2d3d; }
+        tbody tr:hover td { background: #c9e2f5; }
 
-        .badge { display: inline-flex; align-items: center; gap: 4px; background: #eef3f8; border: 1px solid #7f9db9; padding: 2px 6px; border-radius: 2px; margin: 2px; font-size: 11px; }
-        .badge button { background: none; border: none; color: #dc3545; padding: 0; font-weight: bold; cursor: pointer; }
-        .flash-msg { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; padding: 6px 12px; margin-bottom: 10px; font-size: 12px; }
-        .flash-error { background: #f8d7da; color: #721c24; border-color: #f5c6cb; }
+        .badge { display: inline-flex; align-items: center; gap: 4px; background: #f0f6fc; border: 1px solid #9ab8d5; padding: 2px 7px; border-radius: 2px; margin: 2px; font-size: 11px; color: #1f4f7f; }
+        .badge button { background: none; border: none; color: #dc3545; padding: 0; height: auto; font-weight: bold; cursor: pointer; }
+        .flash-msg { background: #e6f4ea; color: #1e6b34; border: 1px solid #b7e1c4; padding: 7px 12px; margin-bottom: 12px; font-size: 12px; border-radius: 2px; }
+        .flash-error { background: #fde8e8; color: #9b1c1c; border-color: #f8b4b4; }
     </style>
 </head>
 <body>
 
 <div class="top-header">
-    <div class="logo-title">АСУ РСО &nbsp;|&nbsp; Администрирование</div>
+    <div class="brand-wrap">
+        <div class="brand-logo" aria-hidden="true">
+            <div class="bars"><span style="height:6px;"></span><span style="height:12px;"></span><span style="height:9px;"></span><span style="height:14px;"></span></div>
+            <span>АСУ</span>
+        </div>
+        <div class="brand-text">
+            <div class="brand-title">АСУ РСО</div>
+            <div class="brand-school">Локальный электронный журнал</div>
+        </div>
+    </div>
     <div class="user-block">
-        <span>Пользователь: <strong>{{ fio }}</strong></span>
-        <a href="/teacher">Журнал</a>
+        <span><strong>{{ fio }}</strong></span>
+        <span class="user-sep"></span>
         <a href="/diary">Дневник</a>
+        <span class="user-sep"></span>
         <a href="/logout">Выход</a>
     </div>
 </div>
 
 <div class="nav-toolbar">
-    <a href="/admin" class="active">Управление школой</a>
-    <a href="/schedule">Расписание уроков</a>
-    <a href="/teacher">Классный журнал</a>
-    <a href="/report">Отчеты</a>
+    <a href="/teacher">Журнал</a>
+    <a href="/totals">Итоги</a>
+    <a href="/report">Отчёты</a>
+    <a href="/schedule">Расписание</a>
+    <a href="/admin" class="active">Управление</a>
+</div>
+
+<div class="page-title-bar">
+    <div class="page-title-left">
+        <a href="/teacher" class="arrow-back" title="В журнал">←</a>
+        <span class="page-heading">Управление школой</span>
+    </div>
 </div>
 
 <div class="container">
@@ -66,7 +108,6 @@
         {% endif %}
     {% endwith %}
 
-    <!-- 1. УЧИТЕЛЯ, ИХ ПРЕДМЕТЫ, ПАРОЛИ И КЛАССНОЕ РУКОВОДСТВО -->
     <div class="card">
         <h3>Учителя-предметники, пароли и классное руководство</h3>
         <form method="POST" action="/admin" class="form-row">
@@ -83,66 +124,67 @@
             <button type="submit" class="btn-green">+ Добавить учителя</button>
         </form>
 
-        <table>
-            <thead>
-                <tr>
-                    <th style="width: 190px;">ФИО учителя</th>
-                    <th style="width: 90px;">Логин</th>
-                    <th style="width: 240px;">Предметы учителя</th>
-                    <th>Новый пароль и классное руководство</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for t in teachers %}
-                <tr>
-                    <td><strong>{{ t.fio }}</strong></td>
-                    <td>{{ t.login }}</td>
-                    <td>
-                        {% for ts in teacher_subs_map.get(t.id, []) %}
-                            <span class="badge">
-                                {{ ts.subject_name }}
-                                <form method="POST" action="/admin" style="display:inline;">
-                                    <input type="hidden" name="action" value="remove_teacher_subject">
-                                    <input type="hidden" name="teacher_id" value="{{ t.id }}">
-                                    <input type="hidden" name="subject_id" value="{{ ts.subject_id }}">
-                                    <button type="submit" title="Убрать предмет">✕</button>
-                                </form>
-                            </span>
-                        {% endfor %}
-                        <form method="POST" action="/admin" style="display:flex; gap:4px; margin-top:4px;">
-                            <input type="hidden" name="action" value="add_teacher_subject">
-                            <input type="hidden" name="teacher_id" value="{{ t.id }}">
-                            <select name="subject_id" required style="flex:1;">
-                                <option value="">+ Предмет...</option>
-                                {% for s in subjects %}
-                                    <option value="{{ s.id }}">{{ s.name }}</option>
-                                {% endfor %}
-                            </select>
-                            <button type="submit" class="btn-blue">+</button>
-                        </form>
-                    </td>
-                    <td>
-                        <form method="POST" action="/admin" class="form-row" style="margin:0;">
-                            <input type="hidden" name="action" value="update_teacher">
-                            <input type="hidden" name="teacher_id" value="{{ t.id }}">
-                            <input type="text" name="new_password" placeholder="Новый пароль (текущ: {{ t.password }})" style="width: 175px;">
-                            <select name="homeroom_class_id">
-                                <option value="">Не кл. руководитель</option>
-                                {% for c in classes %}
-                                    <option value="{{ c.id }}" {% if t.homeroom_class_id == c.id %}selected{% endif %}>Кл. рук: {{ c.name }}</option>
-                                {% endfor %}
-                            </select>
-                            <button type="submit" class="btn-blue">Сохранить</button>
-                        </form>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th style="width: 190px;">ФИО учителя</th>
+                        <th style="width: 90px;">Логин</th>
+                        <th style="width: 240px;">Предметы учителя</th>
+                        <th>Новый пароль и классное руководство</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for t in teachers %}
+                    <tr>
+                        <td><strong>{{ t.fio }}</strong></td>
+                        <td>{{ t.login }}</td>
+                        <td>
+                            {% for ts in teacher_subs_map.get(t.id, []) %}
+                                <span class="badge">
+                                    {{ ts.subject_name }}
+                                    <form method="POST" action="/admin" style="display:inline;">
+                                        <input type="hidden" name="action" value="remove_teacher_subject">
+                                        <input type="hidden" name="teacher_id" value="{{ t.id }}">
+                                        <input type="hidden" name="subject_id" value="{{ ts.subject_id }}">
+                                        <button type="submit" title="Убрать предмет">✕</button>
+                                    </form>
+                                </span>
+                            {% endfor %}
+                            <form method="POST" action="/admin" style="display:flex; gap:4px; margin-top:4px;">
+                                <input type="hidden" name="action" value="add_teacher_subject">
+                                <input type="hidden" name="teacher_id" value="{{ t.id }}">
+                                <select name="subject_id" required style="flex:1;">
+                                    <option value="">+ Предмет...</option>
+                                    {% for s in subjects %}
+                                        <option value="{{ s.id }}">{{ s.name }}</option>
+                                    {% endfor %}
+                                </select>
+                                <button type="submit" class="btn-blue">+</button>
+                            </form>
+                        </td>
+                        <td>
+                            <form method="POST" action="/admin" class="form-row" style="margin:0;">
+                                <input type="hidden" name="action" value="update_teacher">
+                                <input type="hidden" name="teacher_id" value="{{ t.id }}">
+                                <input type="text" name="new_password" placeholder="Новый пароль (текущ: {{ t.password }})" style="width: 190px;">
+                                <select name="homeroom_class_id">
+                                    <option value="">Не кл. руководитель</option>
+                                    {% for c in classes %}
+                                        <option value="{{ c.id }}" {% if t.homeroom_class_id == c.id %}selected{% endif %}>Кл. рук: {{ c.name }}</option>
+                                    {% endfor %}
+                                </select>
+                                <button type="submit" class="btn-blue">Сохранить</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
     </div>
 
     <div class="grid-2">
-        <!-- 2. КЛАССЫ И ПРЕДМЕТЫ ПО КЛАССАМ -->
         <div class="card">
             <h3>Классы и учебный план (предметы для каждого класса)</h3>
             <form method="POST" action="/admin" class="form-row">
@@ -152,7 +194,7 @@
             </form>
 
             {% for c in classes %}
-            <form method="POST" action="/admin" style="border: 1px solid #dce6f1; padding: 6px 8px; margin-bottom: 6px; background: #f8fafc;">
+            <form method="POST" action="/admin" style="border: 1px solid #cbd9e6; padding: 6px 8px; margin-bottom: 6px; background: #f8fafc;">
                 <input type="hidden" name="action" value="save_class_subjects">
                 <input type="hidden" name="class_id" value="{{ c.id }}">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
@@ -172,7 +214,6 @@
             {% endfor %}
         </div>
 
-        <!-- 3. ОБЩИЙ СПИСОК ПРЕДМЕТОВ И ПЕРИОДОВ -->
         <div>
             <div class="card">
                 <h3>Все предметы школы</h3>
@@ -216,7 +257,6 @@
         </div>
     </div>
 
-    <!-- 4. УЧЕНИКИ, ЛОГИНЫ И ПАРОЛИ ДЛЯ ДНЕВНИКА -->
     <div class="card">
         <h3>Ученики и доступ в электронный дневник (логины и пароли)</h3>
         <form method="POST" action="/admin" class="form-row">
@@ -233,54 +273,56 @@
             <button type="submit" class="btn-green">+ Добавить ученика</button>
         </form>
 
-        <table>
-            <thead>
-                <tr>
-                    <th style="width: 70px;">Класс</th>
-                    <th style="width: 220px;">ФИО ученика</th>
-                    <th>Логин и пароль для входа в дневник</th>
-                    <th style="width: 170px;">Перевод</th>
-                    <th style="width: 40px;"></th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for st in students %}
-                <tr>
-                    <td><strong>{{ st.class_name }}</strong></td>
-                    <td>{{ st.fio }}</td>
-                    <td>
-                        <form method="POST" action="/admin" class="form-row" style="margin:0;">
-                            <input type="hidden" name="action" value="update_student_creds">
-                            <input type="hidden" name="student_id" value="{{ st.id }}">
-                            <input type="text" name="login" value="{{ st.login or '' }}" placeholder="Логин" style="width: 115px;">
-                            <input type="text" name="password" value="{{ st.password or '' }}" placeholder="Пароль" style="width: 115px;">
-                            <button type="submit" class="btn-blue">Сохранить</button>
-                            <button type="submit" name="auto_gen" value="1" class="btn-gray" title="Сгенерировать автоматически">Авто</button>
-                        </form>
-                    </td>
-                    <td>
-                        <form method="POST" action="/admin" style="display:flex; gap:4px;">
-                            <input type="hidden" name="action" value="transfer_student">
-                            <input type="hidden" name="student_id" value="{{ st.id }}">
-                            <select name="new_class_id" style="width: 80px;">
-                                {% for c in classes %}
-                                    <option value="{{ c.id }}" {% if st.class_id == c.id %}selected{% endif %}>{{ c.name }}</option>
-                                {% endfor %}
-                            </select>
-                            <button type="submit" class="btn-gray">ОК</button>
-                        </form>
-                    </td>
-                    <td style="text-align:center;">
-                        <form method="POST" action="/admin" onsubmit="return confirm('Удалить ученика и все его оценки?');">
-                            <input type="hidden" name="action" value="delete_student">
-                            <input type="hidden" name="student_id" value="{{ st.id }}">
-                            <button type="submit" class="btn-red">✕</button>
-                        </form>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th style="width: 70px;">Класс</th>
+                        <th style="width: 220px;">ФИО ученика</th>
+                        <th>Логин и пароль для входа в дневник</th>
+                        <th style="width: 170px;">Перевод</th>
+                        <th style="width: 44px;"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for st in students %}
+                    <tr>
+                        <td><strong>{{ st.class_name }}</strong></td>
+                        <td>{{ st.fio }}</td>
+                        <td>
+                            <form method="POST" action="/admin" class="form-row" style="margin:0;">
+                                <input type="hidden" name="action" value="update_student_creds">
+                                <input type="hidden" name="student_id" value="{{ st.id }}">
+                                <input type="text" name="login" value="{{ st.login or '' }}" placeholder="Логин" style="width: 115px;">
+                                <input type="text" name="password" value="{{ st.password or '' }}" placeholder="Пароль" style="width: 115px;">
+                                <button type="submit" class="btn-blue">Сохранить</button>
+                                <button type="submit" name="auto_gen" value="1" class="btn-gray" title="Сгенерировать автоматически">Авто</button>
+                            </form>
+                        </td>
+                        <td>
+                            <form method="POST" action="/admin" style="display:flex; gap:4px;">
+                                <input type="hidden" name="action" value="transfer_student">
+                                <input type="hidden" name="student_id" value="{{ st.id }}">
+                                <select name="new_class_id" style="width: 85px;">
+                                    {% for c in classes %}
+                                        <option value="{{ c.id }}" {% if st.class_id == c.id %}selected{% endif %}>{{ c.name }}</option>
+                                    {% endfor %}
+                                </select>
+                                <button type="submit" class="btn-gray">ОК</button>
+                            </form>
+                        </td>
+                        <td style="text-align:center;">
+                            <form method="POST" action="/admin" onsubmit="return confirm('Удалить ученика и все его оценки?');">
+                                <input type="hidden" name="action" value="delete_student">
+                                <input type="hidden" name="student_id" value="{{ st.id }}">
+                                <button type="submit" class="btn-red">✕</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
     </div>
 </div>
 </body>
