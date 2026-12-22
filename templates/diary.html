@@ -6,155 +6,123 @@
     <title>АСУ РСО. Электронный дневник</title>
     <style>
         * { box-sizing: border-box; }
-        body { font-family: Tahoma, Arial, sans-serif; font-size: 11px; margin: 0; background: #e9edf2; color: #333; }
+        body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; font-size: 12px; margin: 0; background: #fff; color: #2b3540; }
 
-        .top-header { background: #1c609c; color: white; padding: 7px 15px; display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0f4370; }
-        .logo-title { font-size: 13px; font-weight: bold; }
-        .user-block { display: flex; gap: 12px; align-items: center; font-size: 11px; }
-        .user-block a { color: #d0e4f7; text-decoration: none; }
+        .top-header { background: linear-gradient(to bottom, #6ca3d8 0%, #4b84bd 100%); color: #fff; padding: 8px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+        .brand-wrap { display: flex; align-items: center; gap: 10px; }
+        .brand-logo { width: 34px; height: 34px; background: #fff; color: #1c5a99; border-radius: 3px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: bold; font-size: 8px; line-height: 1; box-shadow: 0 1px 2px rgba(0,0,0,0.18); }
+        .brand-logo .bars { display: flex; align-items: flex-end; gap: 2px; height: 14px; margin-bottom: 2px; }
+        .brand-logo .bars span { display: block; width: 4px; background: #1c5a99; }
+        .brand-text { line-height: 1.25; }
+        .brand-title { font-size: 11px; opacity: 0.92; letter-spacing: 0.3px; }
+        .brand-school { font-size: 15px; font-weight: 600; }
+        .user-block { display: flex; align-items: center; gap: 10px; font-size: 12px; }
+        .user-sep { width: 1px; height: 14px; background: rgba(255,255,255,0.45); }
+        .user-block a { color: #fff; text-decoration: none; font-weight: 500; }
+        .user-block a:hover { text-decoration: underline; }
 
-        .nav-toolbar { background: #3b7bb5; padding: 5px 15px; display: flex; gap: 10px; }
-        .nav-toolbar a { color: #ffffff; text-decoration: none; font-size: 11px; padding: 3px 9px; border-radius: 2px; }
-        .nav-toolbar a.active { background: #1c609c; font-weight: bold; }
+        .nav-toolbar { background: #2f69a3; padding: 0 16px; display: flex; gap: 4px; flex-wrap: wrap; border-top: 1px solid rgba(255,255,255,0.2); border-bottom: 1px solid #245382; }
+        .nav-toolbar a { color: #e8f1fa; text-decoration: none; font-size: 12px; padding: 7px 12px; display: inline-block; border-bottom: 2px solid transparent; }
+        .nav-toolbar a:hover { background: rgba(255,255,255,0.1); color: #fff; }
+        .nav-toolbar a.active { color: #fff; font-weight: 600; border-bottom: 2px solid #fff; background: rgba(255,255,255,0.08); }
 
-        .container { padding: 12px 15px; max-width: 1400px; margin: 0 auto; }
+        .page-title-bar { background: #e1ebf4; border-bottom: 1px solid #cbd9e6; padding: 10px 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+        .page-heading { font-size: 20px; font-weight: 400; color: #4678a8; }
+        .diary-class-badge { background: #fff; border: 1px solid #9ab8d5; color: #1f4f7f; padding: 3px 10px; border-radius: 2px; font-weight: 600; font-size: 12px; }
 
-        .diary-info-strip {
-            background: #ffffff;
-            border: 1px solid #b8cce4;
-            padding: 8px 12px;
-            border-radius: 2px;
-            margin-bottom: 10px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 10px;
-        }
-        .diary-student-title { font-size: 14px; font-weight: bold; color: #1c609c; }
-        .diary-class-badge { background: #eef3f8; border: 1px solid #7f9db9; color: #1e3a56; padding: 2px 8px; border-radius: 2px; font-weight: bold; }
+        .container { padding: 12px 18px 24px; max-width: 1400px; }
 
-        .week-nav { display: flex; justify-content: center; align-items: center; gap: 12px; margin-bottom: 10px; font-size: 12px; font-weight: bold; color: #333; }
-        .week-btn { display: inline-block; background: #fff; border: 1px solid #8ba0b5; color: #1c609c; text-decoration: none; padding: 2px 10px; border-radius: 2px; font-weight: bold; }
-        .week-btn:hover { background: #dce6f1; }
+        .week-nav { display: flex; justify-content: center; align-items: center; gap: 12px; margin-bottom: 12px; font-size: 12px; font-weight: 600; color: #2b3540; flex-wrap: wrap; }
+        .week-btn { display: inline-block; background: #f2f6fa; border: 1px solid #9ab8d5; color: #1f4f7f; text-decoration: none; padding: 4px 12px; border-radius: 2px; font-weight: 600; }
+        .week-btn:hover { background: #e1ecf6; border-color: #4b84bd; }
 
         .week-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
         @media (max-width: 960px) { .week-grid { grid-template-columns: 1fr; } }
         .week-col { display: flex; flex-direction: column; gap: 10px; }
 
-        .day-card { display: flex; background: #fff; border: 1px solid #a4b9cf; box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
-        .day-side-bar {
-            width: 24px;
-            min-width: 24px;
-            background: #4e9a26;
-            color: #ffffff;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            border-right: 1px solid #8ba0b5;
-            padding: 4px 0;
-        }
-        .day-side-bar.today { background: #1c609c; }
-        .day-side-text {
-            writing-mode: vertical-rl;
-            transform: rotate(180deg);
-            white-space: nowrap;
-            font-size: 10px;
-            font-weight: bold;
-            letter-spacing: 0.3px;
-        }
+        .day-card { display: flex; background: #fff; border: 1px solid #cbd9e6; }
+        .day-side-bar { width: 24px; min-width: 24px; background: #4b84bd; color: #fff; display: flex; align-items: center; justify-content: center; border-right: 1px solid #cbd9e6; padding: 4px 0; }
+        .day-side-bar.today { background: #2f69a3; }
+        .day-side-text { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-size: 10px; font-weight: 600; letter-spacing: 0.3px; }
 
         .day-table-wrap { flex: 1; overflow-x: auto; }
         table.day-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-        table.day-table th {
-            background: #eef3f8;
-            color: #334155;
-            font-size: 9px;
-            font-weight: bold;
-            text-transform: uppercase;
-            padding: 4px 6px;
-            border-bottom: 1px solid #b8cce4;
-            border-right: 1px solid #dce6f1;
-            text-align: left;
-        }
-        table.day-table th.col-num { width: 24px; text-align: center; }
+        table.day-table th { background: #d8e5f2; color: #1f2d3d; font-size: 10px; font-weight: 600; text-transform: uppercase; padding: 5px 6px; border-bottom: 1px solid #cbd9e6; border-right: 1px solid #cbd9e6; text-align: left; }
+        table.day-table th.col-num { width: 26px; text-align: center; }
         table.day-table th.col-subj { width: 155px; }
-        table.day-table th.col-mark { width: 64px; text-align: center; border-right: none; }
+        table.day-table th.col-mark { width: 66px; text-align: center; border-right: none; }
 
-        table.day-table td {
-            border-bottom: 1px solid #e2e8f0;
-            border-right: 1px solid #e2e8f0;
-            padding: 3px 6px;
-            height: 23px;
-            font-size: 11px;
-            vertical-align: middle;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-        }
+        table.day-table td { border-bottom: 1px solid #e2eaf2; border-right: 1px solid #e2eaf2; padding: 3px 6px; height: 24px; font-size: 11px; vertical-align: middle; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         table.day-table tr:last-child td { border-bottom: none; }
         table.day-table td:last-child { border-right: none; }
-        table.day-table tr:nth-child(even) td { background: #f9fbfd; }
+        table.day-table tbody tr:hover td { background: #c9e2f5; }
 
-        td.cell-num { text-align: center; color: #64748b; font-size: 10px; background: #f4f7fa !important; }
-        td.cell-subj { font-weight: bold; color: #1e3a56; }
+        td.cell-num { text-align: center; color: #5a748e; font-size: 10px; background: #f4f7fa; }
+        td.cell-subj { font-weight: 600; color: #1f2d3d; }
         td.cell-hw { color: #334155; white-space: normal; line-height: 1.25; }
-        td.cell-mark { text-align: center; font-weight: bold; font-size: 12px; }
+        td.cell-mark { text-align: center; font-weight: 700; font-size: 12px; }
 
-        /* Цвета оценок: 5 - зелёный, 4 и 3 - синий, 2 - красный */
         .g-5 { color: #1b8a2e; font-weight: bold; }
-        .g-4 { color: #1565c0; font-weight: bold; }
-        .g-3 { color: #1565c0; font-weight: bold; }
+        .g-4, .g-3 { color: #1565c0; font-weight: bold; }
         .g-2 { color: #d32f2f; font-weight: bold; }
         .g-other { color: #475569; font-weight: bold; }
         .g-tag { font-size: 8px; color: #64748b; vertical-align: super; margin-left: 1px; }
 
-        .quarter-card { background: #fff; border: 1px solid #8ba0b5; padding: 12px; border-radius: 2px; overflow-x: auto; }
+        .quarter-card { background: #fff; border: 1px solid #cbd9e6; padding: 12px; border-radius: 2px; overflow-x: auto; }
         table.quarter-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-        table.quarter-table th, table.quarter-table td { border: 1px solid #b8cce4; padding: 5px 8px; font-size: 11px; }
-        table.quarter-table th { background: #dce6f1; color: #1e3a56; text-align: center; font-weight: bold; }
-        table.quarter-table td.q-subj { font-weight: bold; text-align: left; width: 190px; }
+        table.quarter-table th, table.quarter-table td { border: 1px solid #cbd9e6; padding: 6px 8px; font-size: 12px; }
+        table.quarter-table th { background: #d8e5f2; color: #1f2d3d; text-align: center; font-weight: 600; }
+        table.quarter-table tbody tr:hover td { background: #c9e2f5; }
+        table.quarter-table td.q-subj { font-weight: 600; text-align: left; width: 190px; }
         table.quarter-table td.q-marks { text-align: left; letter-spacing: 2px; font-size: 12px; }
-        table.quarter-table td.q-center { text-align: center; font-weight: bold; width: 65px; font-size: 12px; }
-        table.quarter-table td.q-final { text-align: center; font-weight: bold; width: 65px; font-size: 12px; background: #f8fbff; }
+        table.quarter-table td.q-center { text-align: center; font-weight: 600; width: 65px; }
+        table.quarter-table td.q-final { text-align: center; font-weight: 700; width: 65px; background: #f6faff; }
 
-        .notice-box { max-width: 480px; margin: 40px auto; background: #fff; border: 1px solid #8ba0b5; padding: 18px; text-align: center; border-radius: 2px; }
-        .btn-back { display: inline-block; margin-top: 10px; background: #1c609c; color: #fff; text-decoration: none; padding: 5px 14px; border-radius: 2px; font-weight: bold; }
+        .notice-box { max-width: 480px; margin: 40px auto; background: #fff; border: 1px solid #cbd9e6; padding: 18px; text-align: center; border-radius: 2px; }
+        .btn-back { display: inline-block; margin-top: 10px; background: #2f80cc; color: #fff; text-decoration: none; padding: 6px 16px; border-radius: 2px; font-weight: 600; }
     </style>
 </head>
 <body>
 
 <div class="top-header">
-    <div class="logo-title">АСУ РСО &nbsp;|&nbsp; Электронный дневник</div>
+    <div class="brand-wrap">
+        <div class="brand-logo" aria-hidden="true">
+            <div class="bars"><span style="height:6px;"></span><span style="height:12px;"></span><span style="height:9px;"></span><span style="height:14px;"></span></div>
+            <span>АСУ</span>
+        </div>
+        <div class="brand-text">
+            <div class="brand-title">АСУ РСО</div>
+            <div class="brand-school">Электронный дневник</div>
+        </div>
+    </div>
     <div class="user-block">
-        <span>Пользователь: <strong>{{ fio }}</strong></span>
+        <span><strong>{{ fio }}</strong></span>
+        <span class="user-sep"></span>
         <a href="/logout">Выход</a>
     </div>
 </div>
 
 {% if not is_student %}
     <div class="notice-box">
-        <h3 style="margin-top:0; color:#1c609c;">Доступ только для учеников</h3>
+        <h3 style="margin-top:0; color:#4678a8;">Доступ только для учеников</h3>
         <p>Каждый ученик входит в свой личный дневник по индивидуальному логину и паролю.</p>
         <a href="/teacher" class="btn-back">Перейти в классный журнал</a>
     </div>
 {% else %}
 
 <div class="nav-toolbar">
-    <a href="/diary?tab=diary&date={{ selected_date }}&period_id={{ selected_period or '' }}"
-       class="{% if active_tab == 'diary' %}active{% endif %}">Расписание и задания</a>
-    <a href="/diary?tab=grades&date={{ selected_date }}&period_id={{ selected_period or '' }}"
-       class="{% if active_tab == 'grades' %}active{% endif %}">Итоговые оценки</a>
+    <a href="/diary?tab=diary&date={{ selected_date }}&period_id={{ selected_period or '' }}" class="{% if active_tab == 'diary' %}active{% endif %}">Расписание и задания</a>
+    <a href="/diary?tab=grades&date={{ selected_date }}&period_id={{ selected_period or '' }}" class="{% if active_tab == 'grades' %}active{% endif %}">Итоговые оценки</a>
+</div>
+
+<div class="page-title-bar">
+    <span class="page-heading">Личный дневник: {{ fio }}</span>
+    {% if class_name %}
+        <div class="diary-class-badge">Класс: {{ class_name }}</div>
+    {% endif %}
 </div>
 
 <div class="container">
-    <div class="diary-info-strip">
-        <div class="diary-student-title">Личный дневник: {{ fio }}</div>
-        {% if class_name %}
-            <div class="diary-class-badge">Класс: {{ class_name }}</div>
-        {% endif %}
-    </div>
-
     {% if active_tab == 'diary' %}
         <div class="week-nav">
             <a class="week-btn" href="/diary?tab=diary&date={{ prev_week_date }}&period_id={{ selected_period or '' }}">← Предыдущая</a>
@@ -163,7 +131,6 @@
         </div>
 
         <div class="week-grid">
-            <!-- ЛЕВАЯ КОЛОНКА: ПН, ВТ, СР -->
             <div class="week-col">
                 {% for day in left_days %}
                     <div class="day-card">
@@ -201,7 +168,6 @@
                 {% endfor %}
             </div>
 
-            <!-- ПРАВАЯ КОЛОНКА: ЧТ, ПТ, СБ -->
             <div class="week-col">
                 {% for day in right_days %}
                     <div class="day-card">
@@ -241,13 +207,12 @@
         </div>
 
     {% else %}
-        <!-- ВКЛАДКА: ИТОГОВЫЕ И ЧЕТВЕРТНЫЕ ОЦЕНКИ -->
         <div class="quarter-card">
-            <form method="GET" action="/diary" style="display:flex; gap:10px; align-items:center; margin-bottom:10px;">
+            <form method="GET" action="/diary" style="display:flex; gap:10px; align-items:center; margin-bottom:10px; flex-wrap:wrap;">
                 <input type="hidden" name="tab" value="grades">
                 <input type="hidden" name="date" value="{{ selected_date }}">
                 <label><strong>Текущие оценки за период:</strong></label>
-                <select name="period_id" onchange="this.form.submit()" style="font-size:11px; padding:3px 6px; border:1px solid #7f9db9;">
+                <select name="period_id" onchange="this.form.submit()" style="font-size:12px; padding:4px 8px; border:1px solid #d0d7de; background:#f4f6f8; border-radius:2px;">
                     {% for p in periods %}
                         <option value="{{ p.id }}" {% if selected_period == p.id %}selected{% endif %}>{{ p.name }}</option>
                     {% endfor %}
