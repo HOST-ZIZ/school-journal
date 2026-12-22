@@ -1,1331 +1,903 @@
-from flask import Flask, render_template, request, redirect, url_for, session, flash
-from database import get_db, init_db
-import datetime
-import random
-
-app = Flask(__name__)
-app.secret_key = "asu_rso_local_secure_key"
-
-try:
-    init_db()
-except Exception as e:
-    print(f"Ошибка при инициализации базы: {e}")
-
-
-def check_teacher_access(cur, user_id, role, class_id, subject_id):
-    """Возвращает 'full' (полный доступ) или 'attendance_only' (только Н, У, О и просмотр)."""
-    if role == "admin":
-        return "full"
-    cur.execute("SELECT homeroom_class_id FROM users WHERE id = %s", (user_id,))
-    u_row = cur.fetchone()
-    if u_row and u_row.get("homeroom_class_id") and int(u_row["homeroom_class_id"]) == int(class_id):
-        return "full"
-    cur.execute("SELECT 1 FROM teacher_subjects WHERE user_id = %s AND subject_id = %s", (user_id, subject_id))
-    if cur.fetchone():
-        return "full"
-    return "attendance_only"
-
-
-def get_subjects_for_class(cur, class_id):
-    """Возвращает предметы, привязанные к классу (если не настроены — все предметы)."""
-    if class_id:
-        cur.execute("""
-            SELECT s.* FROM subjects s
-            JOIN class_subjects cs ON s.id = cs.subject_id
-            WHERE cs.class_id = %s
-            ORDER BY s.name
-        """, (class_id,))
-        linked = cur.fetchall()
-        if linked:
-            return linked
-    cur.execute("SELECT * FROM subjects ORDER BY name")
-    return cur.fetchall()
-
-
-@app.route("/")
-def index():
-    if "user_id" not in session:
-        return redirect(url_for("login"))
-    role = session.get("role")
-    if role == "admin":
-        return redirect(url_for("admin_panel"))
-    if role == "student":
-        return redirect(url_for("student_diary"))
-    return redirect(url_for("teacher_panel"))
-
-
-@app.route("/login", methods=["GET", "POST"])
-def login():
-    if request.method == "POST":
-        login_val = request.form.get("login", "").strip()
-        pass_val = request.form.get("password", "").strip()
-        conn = get_db()
-        cur = conn.cursor()
-
-        # 1. Проверка среди администраторов и учителей
-        cur.execute("SELECT * FROM users WHERE login = %s AND password = %s", (login_val, pass_val))
-        user = cur.fetchone()
-        if user:
-            session.clear()
-            session["user_id"] = user["id"]
-            session["fio"] = user["fio"]
-            session["role"] = user["role"]
-            cur.close()
-            conn.close()
-            return redirect(url_for("index"))
-
-        # 2. Проверка среди учеников
-        cur.execute("SELECT * FROM students WHERE login = %s AND password = %s", (login_val, pass_val))
-        student = cur.fetchone()
-        if student:
-            session.clear()
-            session["user_id"] = student["id"]
-            session["student_id"] = student["id"]
-            session["class_id"] = student["class_id"]
-            session["fio"] = student["fio"]
-            session["role"] = "student"
-            cur.close()
-            conn.close()
-            return redirect(url_for("student_diary"))
-
-        cur.close()
-        conn.close()
-        flash("Неверный логин или пароль!", "error")
-        return redirect(url_for("login"))
-    return render_template("login.html")
-
-
-@app.route("/logout")
-def logout():
-    session.clear()
-    return redirect(url_for("login"))
-
-
-# --- ПАНЕЛЬ АДМИНИСТРАТОРА ---
-@app.route("/admin", methods=["GET", "POST"])
-def admin_panel():
-    if session.get("role") != "admin":
-        return redirect(url_for("login"))
-
-    conn = get_db()
-    cur = conn.cursor()
-
-    if request.method == "POST":
-        action = request.form.get("action")
-
-        if action == "add_class":
-            c_name = request.form.get("class_name", "").strip()
-            if c_name:
-                try:
-                    cur.execute("INSERT INTO classes (name) VALUES (%s)", (c_name,))
-                    conn.commit()
-                    flash(f"Класс «{c_name}» создан!", "success")
-                except:
-                    conn.rollback()
-                    flash("Такой класс уже существует!", "error")
-
-        elif action == "add_student":
-            fio = request.form.get("fio", "").strip()
-            class_id = request.form.get("class_id")
-            st_login = request.form.get("login", "").strip() or None
-            st_pass = request.form.get("password", "").strip() or None
-            if fio and class_id:
-                try:
-                    cur.execute(
-                        "INSERT INTO students (fio, class_id, login, password) VALUES (%s, %s, %s, %s)",
-                        (fio, class_id, st_login, st_pass)
-                    )
-                    conn.commit()
-                    flash(f"Ученик {fio} добавлен!", "success")
-                except:
-                    conn.rollback()
-                    flash("Ошибка: такой логин ученика уже занят!", "error")
-
-        elif action == "update_student_creds":
-            student_id = request.form.get("student_id")
-            st_login = request.form.get("login", "").strip() or None
-            st_pass = request.form.get("password", "").strip() or None
-            if request.form.get("auto_gen") == "1":
-                st_login = f"st{student_id}_{random.randint(10, 99)}"
-                st_pass = str(random.randint(10000, 99999))
-            if student_id:
-                try:
-                    cur.execute(
-                        "UPDATE students SET login = %s, password = %s WHERE id = %s",
-                        (st_login, st_pass, student_id)
-                    )
-                    conn.commit()
-                    flash("Логин и пароль ученика обновлены!", "success")
-                except:
-                    conn.rollback()
-                    flash("Этот логин уже используется другим учеником!", "error")
-
-        elif action == "transfer_student":
-            student_id = request.form.get("student_id")
-            new_class_id = request.form.get("new_class_id")
-            if student_id and new_class_id:
-                cur.execute("UPDATE students SET class_id = %s WHERE id = %s", (new_class_id, student_id))
-                conn.commit()
-                flash("Ученик переведён!", "success")
-
-        elif action == "delete_student":
-            student_id = request.form.get("student_id")
-            cur.execute("DELETE FROM grades WHERE student_id = %s", (student_id,))
-            cur.execute("DELETE FROM students WHERE id = %s", (student_id,))
-            conn.commit()
-            flash("Ученик удален!", "success")
-
-        elif action == "add_subject":
-            s_name = request.form.get("subject_name", "").strip()
-            if s_name:
-                try:
-                    cur.execute("INSERT INTO subjects (name) VALUES (%s)", (s_name,))
-                    conn.commit()
-                    flash("Предмет добавлен!", "success")
-                except:
-                    conn.rollback()
-                    flash("Такой предмет уже есть!", "error")
-
-        elif action == "delete_subject":
-            sub_id = request.form.get("subject_id")
-            cur.execute("DELETE FROM lessons WHERE subject_id = %s", (sub_id,))
-            cur.execute("DELETE FROM subjects WHERE id = %s", (sub_id,))
-            conn.commit()
-            flash("Предмет удален!", "success")
-
-        elif action == "save_class_subjects":
-            c_id = request.form.get("class_id", type=int)
-            selected_subs = request.form.getlist("subject_ids")
-            if c_id:
-                cur.execute("DELETE FROM class_subjects WHERE class_id = %s", (c_id,))
-                for s_id in selected_subs:
-                    cur.execute(
-                        "INSERT INTO class_subjects (class_id, subject_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-                        (c_id, int(s_id))
-                    )
-                conn.commit()
-                flash("Предметы для класса сохранены!", "success")
-
-        elif action == "add_teacher":
-            fio = request.form.get("fio", "").strip()
-            login_u = request.form.get("login", "").strip()
-            pass_u = request.form.get("password", "").strip()
-            homeroom_id = request.form.get("homeroom_class_id") or None
-            if fio and login_u and pass_u:
-                try:
-                    cur.execute(
-                        "INSERT INTO users (fio, login, password, role, homeroom_class_id) VALUES (%s, %s, %s, 'teacher', %s)",
-                        (fio, login_u, pass_u, homeroom_id)
-                    )
-                    conn.commit()
-                    flash(f"Учитель {fio} зарегистрирован!", "success")
-                except:
-                    conn.rollback()
-                    flash("Логин занят!", "error")
-
-        elif action == "update_teacher":
-            t_id = request.form.get("teacher_id", type=int)
-            new_pass = request.form.get("new_password", "").strip()
-            homeroom_id = request.form.get("homeroom_class_id") or None
-            if t_id:
-                if new_pass:
-                    cur.execute(
-                        "UPDATE users SET password = %s, homeroom_class_id = %s WHERE id = %s",
-                        (new_pass, homeroom_id, t_id)
-                    )
-                else:
-                    cur.execute(
-                        "UPDATE users SET homeroom_class_id = %s WHERE id = %s",
-                        (homeroom_id, t_id)
-                    )
-                conn.commit()
-                flash("Данные учителя обновлены!", "success")
-
-        elif action == "add_teacher_subject":
-            t_id = request.form.get("teacher_id", type=int)
-            s_id = request.form.get("subject_id", type=int)
-            if t_id and s_id:
-                cur.execute(
-                    "INSERT INTO teacher_subjects (user_id, subject_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-                    (t_id, s_id)
-                )
-                conn.commit()
-                flash("Предмет назначен учителю!", "success")
-
-        elif action == "remove_teacher_subject":
-            t_id = request.form.get("teacher_id", type=int)
-            s_id = request.form.get("subject_id", type=int)
-            if t_id and s_id:
-                cur.execute("DELETE FROM teacher_subjects WHERE user_id = %s AND subject_id = %s", (t_id, s_id))
-                conn.commit()
-                flash("Предмет убран у учителя!", "info")
-
-        elif action == "add_period":
-            p_name = request.form.get("period_name", "").strip()
-            start_d = request.form.get("start_date")
-            end_d = request.form.get("end_date")
-            if p_name and start_d and end_d:
-                cur.execute("INSERT INTO periods (name, start_date, end_date) VALUES (%s, %s, %s)", (p_name, start_d, end_d))
-                conn.commit()
-                flash(f"Период «{p_name}» настроен!", "success")
-
-        cur.close()
-        conn.close()
-        return redirect(url_for("admin_panel"))
-
-    cur.execute("SELECT * FROM classes ORDER BY name")
-    classes = cur.fetchall()
-    cur.execute("SELECT s.*, c.name as class_name FROM students s JOIN classes c ON s.class_id = c.id ORDER BY c.name, s.fio")
-    students = cur.fetchall()
-    cur.execute("SELECT * FROM subjects ORDER BY name")
-    subjects = cur.fetchall()
-    cur.execute("""
-        SELECT u.*, c.name as homeroom_class_name 
-        FROM users u 
-        LEFT JOIN classes c ON u.homeroom_class_id = c.id 
-        WHERE u.role = 'teacher' 
-        ORDER BY u.fio
-    """)
-    teachers = cur.fetchall()
-
-    cur.execute("""
-        SELECT ts.user_id, s.id as subject_id, s.name as subject_name
-        FROM teacher_subjects ts
-        JOIN subjects s ON ts.subject_id = s.id
-        ORDER BY s.name
-    """)
-    teacher_subs_map = {}
-    for row in cur.fetchall():
-        teacher_subs_map.setdefault(row["user_id"], []).append(row)
-
-    cur.execute("SELECT class_id, subject_id FROM class_subjects")
-    class_subs_map = {}
-    for row in cur.fetchall():
-        class_subs_map.setdefault(row["class_id"], set()).add(row["subject_id"])
-
-    cur.execute("SELECT * FROM periods ORDER BY start_date")
-    periods = cur.fetchall()
-    cur.close()
-    conn.close()
-
-    return render_template(
-        "admin.html",
-        fio=session.get("fio"),
-        classes=classes,
-        students=students,
-        subjects=subjects,
-        teachers=teachers,
-        teacher_subs_map=teacher_subs_map,
-        class_subs_map=class_subs_map,
-        periods=periods
-    )
-
-
-# --- РАСПИСАНИЕ УРОКОВ ---
-@app.route("/schedule", methods=["GET", "POST"])
-def schedule_panel():
-    if session.get("role") != "admin":
-        return redirect(url_for("login"))
-
-    conn = get_db()
-    cur = conn.cursor()
-
-    class_id = request.args.get("class_id", type=int)
-    subject_id = request.args.get("subject_id", type=int)
-    period_id = request.args.get("period_id", type=int)
-
-    if request.method == "POST":
-        c_id = request.form.get("class_id")
-        s_id = request.form.get("subject_id")
-        p_id = request.form.get("period_id")
-
-        cur.execute("SELECT start_date, end_date FROM periods WHERE id = %s", (p_id,))
-        period = cur.fetchone()
-
-        if period:
-            start_dt = datetime.datetime.strptime(period["start_date"], "%Y-%m-%d").date()
-            end_dt = datetime.datetime.strptime(period["end_date"], "%Y-%m-%d").date()
-
-            cur_date = start_dt
-            while cur_date <= end_dt:
-                if cur_date.weekday() < 6:
-                    d_str = cur_date.isoformat()
-                    field_name = f"lesson_num_{d_str}"
-                    lesson_num = request.form.get(field_name)
-
-                    if lesson_num and lesson_num.isdigit() and int(lesson_num) > 0:
-                        l_num = int(lesson_num)
-                        cur.execute("""
-                            SELECT id FROM lessons 
-                            WHERE class_id = %s AND subject_id = %s AND lesson_date = %s AND lesson_type = 'lesson'
-                        """, (c_id, s_id, d_str))
-                        existing = cur.fetchone()
-
-                        if existing:
-                            cur.execute("UPDATE lessons SET lesson_number = %s WHERE id = %s", (l_num, existing["id"]))
-                        else:
-                            cur.execute("""
-                                INSERT INTO lessons (class_id, subject_id, lesson_date, lesson_number, topic, homework, is_held, lesson_type, weight)
-                                VALUES (%s, %s, %s, %s, 'Урок', '', 1, 'lesson', 1)
-                            """, (c_id, s_id, d_str, l_num))
-                    else:
-                        cur.execute("""
-                            DELETE FROM lessons 
-                            WHERE class_id = %s AND subject_id = %s AND lesson_date = %s
-                        """, (c_id, s_id, d_str))
-
-                cur_date += datetime.timedelta(days=1)
-            conn.commit()
-            flash("Расписание сохранено!", "success")
-
-        cur.close()
-        conn.close()
-        return redirect(url_for("schedule_panel", class_id=c_id, subject_id=s_id, period_id=p_id))
-
-    cur.execute("SELECT * FROM classes ORDER BY name")
-    classes = cur.fetchall()
-    subjects = get_subjects_for_class(cur, class_id)
-    cur.execute("SELECT * FROM periods ORDER BY start_date")
-    periods = cur.fetchall()
-
-    days_list = []
-    lessons_map = {}
-
-    if class_id and subject_id and period_id:
-        cur.execute("SELECT * FROM periods WHERE id = %s", (period_id,))
-        period = cur.fetchone()
-        if period:
-            start_dt = datetime.datetime.strptime(period["start_date"], "%Y-%m-%d").date()
-            end_dt = datetime.datetime.strptime(period["end_date"], "%Y-%m-%d").date()
-
-            cur.execute("""
-                SELECT lesson_date, lesson_number FROM lessons 
-                WHERE class_id = %s AND subject_id = %s AND lesson_type = 'lesson' AND lesson_date BETWEEN %s AND %s
-            """, (class_id, subject_id, period["start_date"], period["end_date"]))
-            for row in cur.fetchall():
-                lessons_map[row["lesson_date"]] = row["lesson_number"]
-
-            weekdays_ru = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота"]
-            cur_date = start_dt
-            while cur_date <= end_dt:
-                if cur_date.weekday() < 6:
-                    d_str = cur_date.isoformat()
-                    days_list.append({
-                        "date": d_str,
-                        "day_name": weekdays_ru[cur_date.weekday()],
-                        "current_num": lessons_map.get(d_str, "")
-                    })
-                cur_date += datetime.timedelta(days=1)
-
-    cur.close()
-    conn.close()
-    return render_template(
-        "schedule.html",
-        fio=session.get("fio"),
-        classes=classes,
-        subjects=subjects,
-        periods=periods,
-        selected_class=class_id,
-        selected_subject=subject_id,
-        selected_period=period_id,
-        days_list=days_list
-    )
-
-
-# --- КЛАССНЫЙ ЖУРНАЛ ---
-@app.route("/teacher", methods=["GET", "POST"])
-def teacher_panel():
-    if "user_id" not in session or session.get("role") == "student":
-        return redirect(url_for("login"))
-
-    conn = get_db()
-    cur = conn.cursor()
-    class_id = request.args.get("class_id", type=int)
-    subject_id = request.args.get("subject_id", type=int)
-    period_id = request.args.get("period_id", type=int)
-
-    if request.method == "POST":
-        action = request.form.get("action")
-
-        if action == "save_journal":
-            c_id = request.form.get("class_id", type=int)
-            s_id = request.form.get("subject_id", type=int)
-            p_id = request.form.get("period_id", type=int)
-
-            access = check_teacher_access(cur, session.get("user_id"), session.get("role"), c_id, s_id)
-
-            for key, val in request.form.items():
-                if key.startswith("cell_"):
-                    parts = key.split("_")
-                    if len(parts) == 3:
-                        st_id, les_id = parts[1], parts[2]
-                        raw_val = val.strip().upper().replace("\\", "/")
-                        
-                        g_parts = [p.strip() for p in raw_val.split("/") if p.strip()] if "/" in raw_val else ([raw_val] if raw_val else [])
-                        val_class = g_parts[0] if len(g_parts) > 0 else ""
-                        val_hw = g_parts[1] if len(g_parts) > 1 else ""
-
-                        cur.execute("SELECT lesson_type, weight FROM lessons WHERE id = %s", (les_id,))
-                        les_info = cur.fetchone()
-                        w_class = les_info["weight"] if les_info and les_info.get("weight") else 1
-                        w_hw = 1
-
-                        cur.execute("SELECT id, grade FROM grades WHERE student_id = %s AND lesson_id = %s AND grade_type = 'class'", (st_id, les_id))
-                        exist_class = cur.fetchone()
-
-                        if access == "attendance_only":
-                            if val_class in ["Н", "У", "О"]:
-                                if not exist_class or exist_class["grade"] in ["Н", "У", "О"]:
-                                    if exist_class:
-                                        cur.execute("UPDATE grades SET grade = %s WHERE id = %s", (val_class, exist_class["id"]))
-                                    else:
-                                        cur.execute("INSERT INTO grades (student_id, lesson_id, grade, grade_type, weight) VALUES (%s, %s, %s, 'class', 1)", (st_id, les_id, val_class))
-                            elif val_class == "" and exist_class and exist_class["grade"] in ["Н", "У", "О"]:
-                                cur.execute("DELETE FROM grades WHERE id = %s", (exist_class["id"],))
-                            continue
-
-                        if val_class in ["2", "3", "4", "5", "Н", "У", "О", "."]:
-                            if exist_class:
-                                cur.execute("UPDATE grades SET grade = %s, weight = %s WHERE id = %s", (val_class, w_class, exist_class["id"]))
-                            else:
-                                cur.execute("INSERT INTO grades (student_id, lesson_id, grade, grade_type, weight) VALUES (%s, %s, %s, 'class', %s)", (st_id, les_id, val_class, w_class))
-                        else:
-                            if exist_class:
-                                cur.execute("DELETE FROM grades WHERE id = %s", (exist_class["id"],))
-
-                        cur.execute("SELECT id FROM grades WHERE student_id = %s AND lesson_id = %s AND grade_type = 'homework'", (st_id, les_id))
-                        exist_hw = cur.fetchone()
-                        if val_hw in ["2", "3", "4", "5", "Н", "У", "О", "."]:
-                            if exist_hw:
-                                cur.execute("UPDATE grades SET grade = %s, weight = %s WHERE id = %s", (val_hw, w_hw, exist_hw["id"]))
-                            else:
-                                cur.execute("INSERT INTO grades (student_id, lesson_id, grade, grade_type, weight) VALUES (%s, %s, %s, 'homework', %s)", (st_id, les_id, val_hw, w_hw))
-                        else:
-                            if exist_hw:
-                                cur.execute("DELETE FROM grades WHERE id = %s", (exist_hw["id"],))
-
-                # Сохранение четвертной оценки за выбранный период
-                elif key.startswith("final_period_") and access == "full":
-                    parts = key.split("_")
-                    if len(parts) == 3:
-                        st_id = int(parts[2])
-                        f_val = val.strip()
-                        if f_val:
-                            cur.execute("""
-                                INSERT INTO final_grades (student_id, subject_id, period_id, grade_type, grade)
-                                VALUES (%s, %s, %s, 'period', %s)
-                                ON CONFLICT (student_id, subject_id, period_id, grade_type)
-                                DO UPDATE SET grade = EXCLUDED.grade
-                            """, (st_id, s_id, p_id, f_val))
-                        else:
-                            cur.execute("""
-                                DELETE FROM final_grades 
-                                WHERE student_id = %s AND subject_id = %s AND period_id = %s AND grade_type = 'period'
-                            """, (st_id, s_id, p_id))
-
-            conn.commit()
-            cur.close()
-            conn.close()
-            flash("Журнал и оценки за период сохранены!", "success")
-            return redirect(url_for("teacher_panel", class_id=c_id, subject_id=s_id, period_id=p_id))
-
-    cur.execute("SELECT * FROM classes ORDER BY name")
-    classes = cur.fetchall()
-    subjects = get_subjects_for_class(cur, class_id)
-    cur.execute("SELECT * FROM periods ORDER BY start_date")
-    periods = cur.fetchall()
-
-    valid_sub_ids = {s["id"] for s in subjects}
-    if subject_id and valid_sub_ids and subject_id not in valid_sub_ids:
-        subject_id = None
-
-    students = []
-    lessons = []
-    month_groups = []
-    cell_values = {}
-    student_stats = {}
-    final_marks = {}
-    access_mode = "full"
-
-    months_ru = {
-        1: "Январь", 2: "Февраль", 3: "Март", 4: "Апрель",
-        5: "Май", 6: "Июнь", 7: "Июль", 8: "Август",
-        9: "Сентябрь", 10: "Октябрь", 11: "Ноябрь", 12: "Декабрь"
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>АСУ РСО. Классный журнал</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+            font-size: 12px;
+            margin: 0;
+            background: #ffffff;
+            color: #2b3540;
+        }
+
+        /* 1. Верхняя шапка АСУ РСО */
+        .top-header {
+            background: linear-gradient(to bottom, #6ca3d8 0%, #4b84bd 100%);
+            color: #ffffff;
+            padding: 8px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .brand-wrap { display: flex; align-items: center; gap: 10px; }
+        .brand-logo {
+            width: 34px;
+            height: 34px;
+            background: #ffffff;
+            color: #1c5a99;
+            border-radius: 3px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 8px;
+            line-height: 1;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.18);
+        }
+        .brand-logo .bars {
+            display: flex;
+            align-items: flex-end;
+            gap: 2px;
+            height: 14px;
+            margin-bottom: 2px;
+        }
+        .brand-logo .bars span {
+            display: block;
+            width: 4px;
+            background: #1c5a99;
+        }
+        .brand-text { line-height: 1.25; }
+        .brand-title { font-size: 11px; opacity: 0.92; letter-spacing: 0.3px; }
+        .brand-school { font-size: 15px; font-weight: 600; }
+
+        .user-block {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 12px;
+            flex-wrap: wrap;
+        }
+        .user-sep {
+            width: 1px;
+            height: 14px;
+            background: rgba(255,255,255,0.45);
+        }
+        .user-block a {
+            color: #ffffff;
+            text-decoration: none;
+            font-weight: 500;
+        }
+        .user-block a:hover { text-decoration: underline; }
+
+        /* 2. Тёмно-синяя полоса навигации */
+        .nav-toolbar {
+            background: #2f69a3;
+            padding: 0 16px;
+            display: flex;
+            gap: 4px;
+            flex-wrap: wrap;
+            border-top: 1px solid rgba(255,255,255,0.2);
+            border-bottom: 1px solid #245382;
+        }
+        .nav-toolbar a {
+            color: #e8f1fa;
+            text-decoration: none;
+            font-size: 12px;
+            padding: 7px 12px;
+            display: inline-block;
+            border-bottom: 2px solid transparent;
+        }
+        .nav-toolbar a:hover {
+            background: rgba(255,255,255,0.1);
+            color: #ffffff;
+        }
+        .nav-toolbar a.active {
+            color: #ffffff;
+            font-weight: 600;
+            border-bottom: 2px solid #ffffff;
+            background: rgba(255,255,255,0.08);
+        }
+
+        /* 3. Светло-голубая полоса заголовка */
+        .page-title-bar {
+            background: #e1ebf4;
+            border-bottom: 1px solid #cbd9e6;
+            padding: 10px 18px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        .page-title-left { display: flex; align-items: center; gap: 10px; }
+        .page-title-left .arrow-back {
+            color: #ffffff;
+            background: #c1d5e8;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            font-weight: bold;
+            text-decoration: none;
+        }
+        .page-title-heading { font-size: 20px; font-weight: 400; color: #4678a8; }
+        .page-title-right { font-size: 11px; color: #5a748e; }
+
+        .container { padding: 12px 18px 24px; }
+
+        /* 4. Панель действий над фильтрами */
+        .sub-actions-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+        .sub-actions-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .sub-actions-right { display: flex; align-items: center; gap: 16px; font-size: 12px; color: #2f5578; }
+        .sub-actions-right a { color: #2f5578; text-decoration: none; }
+        .sub-actions-right a:hover { text-decoration: underline; }
+
+        .btn-quick-edit {
+            background: #f2f6fa;
+            color: #1f4f7f;
+            border: 1px solid #9ab8d5;
+            font-size: 12px;
+            font-weight: 600;
+            padding: 5px 12px;
+            border-radius: 2px;
+            cursor: pointer;
+            font-family: inherit;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .btn-quick-edit:hover { background: #e1ecf6; border-color: #4b84bd; }
+        .btn-quick-edit.active {
+            background: #fff3cd;
+            color: #6d4f00;
+            border-color: #d9a72c;
+        }
+
+        .mode-hint {
+            font-size: 11px;
+            color: #64748b;
+            padding: 4px 8px;
+            background: #f8fafc;
+            border: 1px solid #dce6f1;
+            border-radius: 2px;
+        }
+        .mode-hint.editing {
+            background: #fff8e1;
+            border-color: #f0c36d;
+            color: #7c5800;
+            font-weight: 600;
+        }
+
+        /* 5. Фильтры */
+        .filter-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 18px;
+            align-items: flex-end;
+            margin-bottom: 14px;
+        }
+        .filter-field { display: flex; flex-direction: column; gap: 4px; min-width: 170px; }
+        .filter-field label { font-size: 12px; font-weight: 600; color: #2b3540; }
+        .filter-field select,
+        .filter-field input[type="text"] {
+            height: 30px;
+            padding: 4px 8px;
+            font-size: 12px;
+            font-family: inherit;
+            border: 1px solid #d0d7de;
+            background: #f4f6f8;
+            color: #2b3540;
+            border-radius: 2px;
+            outline: none;
+        }
+        .filter-field select:focus { background: #ffffff; border-color: #4b84bd; }
+        .filter-field input[readonly] { background: #f4f6f8; color: #475569; }
+        .btn-load {
+            height: 30px;
+            padding: 0 18px;
+            background: #4b84bd;
+            color: #ffffff;
+            border: 1px solid #356ca3;
+            border-radius: 2px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .btn-load:hover { background: #3b73ab; }
+
+        .access-banner {
+            background: #fff8e1;
+            color: #7c5800;
+            border: 1px solid #f0c36d;
+            padding: 7px 12px;
+            margin-bottom: 10px;
+            font-size: 12px;
+            border-radius: 2px;
+        }
+        .last-edit-bar {
+            background: #f0f6fc;
+            border: 1px solid #cbd9e6;
+            border-left: 3px solid #2f80cc;
+            color: #2f5578;
+            padding: 6px 12px;
+            margin-bottom: 10px;
+            font-size: 12px;
+            border-radius: 2px;
+        }
+        .flash-msg {
+            background: #e6f4ea;
+            color: #1e6b34;
+            border: 1px solid #b7e1c4;
+            padding: 7px 12px;
+            margin-bottom: 10px;
+            font-size: 12px;
+            border-radius: 2px;
+        }
+
+        /* 6. Таблица журнала с закреплённой колонкой Ученики */
+        .table-wrap {
+            width: 100%;
+            overflow-x: auto;
+            background: #ffffff;
+            border-bottom: 8px solid #d9e6f2;
+            position: relative;
+        }
+        table.journal-grid {
+            border-collapse: separate;
+            border-spacing: 0;
+            width: max-content;
+            min-width: 100%;
+        }
+        table.journal-grid th,
+        table.journal-grid td {
+            border-right: 1px solid #cbd9e6;
+            border-bottom: 1px solid #cbd9e6;
+            text-align: center;
+            padding: 0;
+        }
+        table.journal-grid thead tr:first-child th { border-top: 1px solid #cbd9e6; }
+        table.journal-grid th:first-child,
+        table.journal-grid td:first-child { border-left: 1px solid #cbd9e6; }
+
+        /* Sticky-фиксация фамилий и имён */
+        th.header-student,
+        td.student-name {
+            position: sticky;
+            left: 0;
+            z-index: 2;
+            box-shadow: 2px 0 4px -2px rgba(47, 105, 163, 0.25);
+        }
+        th.header-student {
+            z-index: 4;
+            background: #d8e5f2;
+            color: #1f2d3d;
+            width: 210px;
+            min-width: 210px;
+            text-align: center;
+            padding: 8px 10px;
+            font-weight: 600;
+            font-size: 12px;
+        }
+        th.header-month {
+            background: #d8e5f2;
+            color: #1f2d3d;
+            font-weight: 700;
+            padding: 4px 6px;
+            font-size: 12px;
+        }
+        th.header-day {
+            background: #d8e5f2;
+            color: #1f2d3d;
+            font-weight: 600;
+            font-size: 11px;
+            height: 26px;
+            width: 30px;
+            min-width: 30px;
+            line-height: 1.1;
+            padding: 2px 1px;
+        }
+        th.header-day.has-work { width: 38px; min-width: 38px; }
+        th.header-check {
+            background: #d8e5f2;
+            height: 24px;
+            width: 30px;
+            min-width: 30px;
+            padding: 2px 0;
+            white-space: nowrap;
+        }
+        .check-actions { display: inline-flex; align-items: center; justify-content: center; gap: 2px; }
+
+        th.header-stat {
+            background: #d8e5f2;
+            color: #1f2d3d;
+            width: 68px;
+            min-width: 68px;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 4px;
+            line-height: 1.25;
+        }
+        th.header-final {
+            background: #d8e5f2;
+            width: 68px;
+            min-width: 68px;
+            font-size: 11px;
+            font-weight: 600;
+            padding: 4px;
+            color: #366ea6;
+            line-height: 1.25;
+        }
+
+        .badge-k { display: block; font-size: 9px; font-weight: bold; color: #b71c1c; }
+        .badge-s { display: block; font-size: 9px; font-weight: bold; color: #006064; }
+
+        .check-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 15px;
+            height: 15px;
+            background: #2f80cc;
+            color: #ffffff;
+            text-decoration: none;
+            font-size: 9px;
+            border-radius: 2px;
+            font-weight: bold;
+        }
+        .check-btn:hover { background: #1d5d99; }
+
+        .btn-del-work-mini {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background: #dc3545;
+            color: #ffffff;
+            border: none;
+            font-size: 9px;
+            width: 14px;
+            height: 14px;
+            border-radius: 2px;
+            cursor: pointer;
+            padding: 0;
+            line-height: 1;
+        }
+        .btn-del-work-mini:hover { background: #b02a37; }
+
+        td.student-name {
+            text-align: left;
+            padding: 5px 10px;
+            background: #ffffff;
+            font-size: 12px;
+            color: #2b3540;
+            white-space: nowrap;
+        }
+        tbody tr:hover td.student-name,
+        tbody tr:hover td.mark-cell,
+        tbody tr:hover td.stat-cell,
+        tbody tr:hover td.final-cell {
+            background-color: #c9e2f5;
+        }
+
+        td.mark-cell {
+            width: 30px;
+            min-width: 30px;
+            height: 27px;
+            padding: 0;
+            background: #ffffff;
+        }
+        input.mark-input {
+            width: 100%;
+            height: 26px;
+            border: none;
+            outline: none;
+            background: transparent;
+            text-align: center;
+            font-size: 12px;
+            font-weight: 600;
+            color: #2b3540;
+            font-family: inherit;
+            cursor: text;
+            padding: 0;
+        }
+        body.quick-edit-on input.mark-input:not(.locked-cell) { cursor: pointer; }
+        input.mark-input:focus {
+            background: #fffde7 !important;
+            box-shadow: inset 0 0 0 1px #2f80cc;
+        }
+
+        td.stat-cell {
+            font-weight: 600;
+            font-size: 12px;
+            background: #ffffff;
+            width: 68px;
+            min-width: 68px;
+            color: #2b3540;
+        }
+
+        td.final-cell {
+            width: 68px;
+            min-width: 68px;
+            height: 27px;
+            padding: 0;
+            background: #f6faff;
+        }
+        input.final-input {
+            width: 100%;
+            height: 26px;
+            border: none;
+            outline: none;
+            background: transparent;
+            text-align: center;
+            font-size: 12px;
+            font-weight: 700;
+            color: #1c5a99;
+            font-family: inherit;
+            padding: 0;
+        }
+        input.final-input:focus { background: #fff9c4 !important; }
+        input.final-input::placeholder { color: #9db7d1; font-weight: normal; font-size: 11px; }
+
+        /* Цвета оценок: 5 — зелёный, 4 и 3 — синий, 2 — красный */
+        .grade-color-5 { color: #1b8a2e !important; }
+        .grade-color-4, .grade-color-3 { color: #1565c0 !important; }
+        .grade-color-2 { color: #d32f2f !important; }
+
+        .col-highlight { background-color: #dcebf7 !important; }
+
+        .btn-save {
+            background: #2f80cc;
+            color: #ffffff;
+            border: 1px solid #2063a3;
+            font-weight: 600;
+            cursor: pointer;
+            padding: 7px 20px;
+            font-size: 12px;
+            border-radius: 2px;
+            margin-top: 12px;
+            font-family: inherit;
+        }
+        .btn-save:hover { background: #236cb0; }
+
+        /* Всплывающее окно выбора оценки */
+        #gradePickerMenu {
+            display: none;
+            position: fixed;
+            background: #ffffff;
+            border: 1px solid #8aa6c1;
+            box-shadow: 0 3px 12px rgba(0,0,0,0.22);
+            z-index: 1000;
+            padding: 4px;
+            width: 118px;
+            border-radius: 2px;
+        }
+        #gradePickerMenu .picker-title {
+            background: #d8e5f2;
+            padding: 4px;
+            font-size: 11px;
+            font-weight: 700;
+            color: #1f3d5a;
+            text-align: center;
+            border-bottom: 1px solid #b8cce4;
+            margin-bottom: 4px;
+        }
+        #gradePickerMenu .picker-btn {
+            display: block;
+            width: 100%;
+            padding: 5px 0;
+            margin: 2px 0;
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-radius: 2px;
+            text-align: center;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            color: #1e293b;
+        }
+        #gradePickerMenu .picker-btn:hover {
+            background: #2f80cc;
+            color: #ffffff;
+            border-color: #2f80cc;
+        }
+        #gradePickerMenu .picker-btn.btn-clear {
+            background: #f1f5f9;
+            color: #64748b;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+
+<div class="top-header">
+    <div class="brand-wrap">
+        <div class="brand-logo" aria-hidden="true">
+            <div class="bars">
+                <span style="height:6px;"></span>
+                <span style="height:12px;"></span>
+                <span style="height:9px;"></span>
+                <span style="height:14px;"></span>
+            </div>
+            <span>АСУ</span>
+        </div>
+        <div class="brand-text">
+            <div class="brand-title">АСУ РСО</div>
+            <div class="brand-school">Локальный электронный журнал</div>
+        </div>
+    </div>
+
+    <div class="user-block">
+        <span><strong>{{ fio }}</strong></span>
+        <span class="user-sep"></span>
+        <a href="/logout">Выход</a>
+    </div>
+</div>
+
+<div class="nav-toolbar">
+    <a href="/teacher" class="active">Журнал</a>
+    <a href="/totals?class_id={{ selected_class or '' }}&subject_id={{ selected_subject or '' }}">Итоги</a>
+    <a href="/report?class_id={{ selected_class or '' }}&period_id={{ selected_period or '' }}">Отчёты</a>
+    {% if role == 'admin' %}
+        <a href="/schedule">Расписание</a>
+        <a href="/admin">Управление</a>
+    {% endif %}
+</div>
+
+<div class="page-title-bar">
+    <div class="page-title-left">
+        <a href="/teacher" class="arrow-back" title="К началу">←</a>
+        <span class="page-title-heading">Классный журнал</span>
+    </div>
+    <div class="page-title-right">
+        Годовые, экзаменационные и итоговые оценки выставляются во вкладке «Итоги»
+    </div>
+</div>
+
+<div class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            {% for cat, msg in messages %}
+                <div class="flash-msg">{{ msg }}</div>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+
+    <div class="sub-actions-bar">
+        <div class="sub-actions-left">
+            {% if selected_class and selected_subject and selected_period %}
+                <button type="button" id="toggleQuickEditBtn" class="btn-quick-edit">
+                    ✎ Режим быстрого редактирования
+                </button>
+                <span id="modeHint" class="mode-hint">
+                    Обычный ввод с клавиатуры (окошко выбора выключено)
+                </span>
+            {% endif %}
+        </div>
+        <div class="sub-actions-right">
+            <a href="/totals?class_id={{ selected_class or '' }}&subject_id={{ selected_subject or '' }}">Итоговые оценки</a>
+            <a href="/report?class_id={{ selected_class or '' }}&period_id={{ selected_period or '' }}">Ведомость</a>
+        </div>
+    </div>
+
+    <form method="GET" action="/teacher" class="filter-row" id="filterForm">
+        <div class="filter-field">
+            <label for="classSelect">Класс</label>
+            <select id="classSelect" name="class_id" required onchange="document.getElementById('filterForm').submit();">
+                <option value="">Выберите класс...</option>
+                {% for c in classes %}
+                    <option value="{{ c.id }}" {% if selected_class == c.id %}selected{% endif %}>{{ c.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="filter-field">
+            <label for="subjectSelect">Предмет</label>
+            <select id="subjectSelect" name="subject_id" required>
+                <option value="">Выберите предмет...</option>
+                {% for s in subjects %}
+                    <option value="{{ s.id }}" {% if selected_subject == s.id %}selected{% endif %}>{{ s.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="filter-field">
+            <label for="periodSelect">Период</label>
+            <select id="periodSelect" name="period_id" required>
+                <option value="">Выберите период...</option>
+                {% for p in periods %}
+                    <option value="{{ p.id }}" {% if selected_period == p.id %}selected{% endif %}>{{ p.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="filter-field">
+            <label>Учитель</label>
+            <input type="text" value="{{ fio }}" readonly>
+        </div>
+
+        <button type="submit" class="btn-load">Открыть</button>
+    </form>
+
+    {% if selected_class and selected_subject and selected_period %}
+        {% if access_mode == 'attendance_only' %}
+            <div class="access-banner">
+                <strong>Режим посещаемости (чужой предмет):</strong> Вы можете просматривать оценки и отмечать только отсутствие/опоздание (<strong>Н, У, О</strong>). Выставление оценок по этому предмету недоступно.
+            </div>
+        {% endif %}
+
+        {% if last_edit %}
+            <div class="last-edit-bar">
+                <strong>Последнее внесение:</strong>
+                {{ last_edit.user_fio }} ({{ last_edit.user_role }}) — {{ last_edit.updated_at }}
+            </div>
+        {% endif %}
+
+        <form method="POST" action="/teacher" id="journalForm">
+            <input type="hidden" name="action" value="save_journal">
+            <input type="hidden" name="class_id" value="{{ selected_class }}">
+            <input type="hidden" name="subject_id" value="{{ selected_subject }}">
+            <input type="hidden" name="period_id" value="{{ selected_period }}">
+
+            <div class="table-wrap">
+                <table class="journal-grid" id="journalTable">
+                    <thead>
+                        <tr>
+                            <th rowspan="3" class="header-student">Ученики</th>
+                            {% for mg in month_groups %}
+                                <th colspan="{{ mg.count }}" class="header-month">{{ mg.name }}</th>
+                            {% endfor %}
+                            <th rowspan="3" class="header-stat">Средняя<br>оценка</th>
+                            <th rowspan="3" class="header-final" title="Оценка за выбранный период (вручную)">Оценка<br>за<br>период</th>
+                        </tr>
+                        <tr>
+                            {% for les in lessons %}
+                                <th class="header-day {% if les.lesson_type in ['control', 'test'] %}has-work{% endif %}" data-col="{{ loop.index0 }}" title="{{ les.topic }} ({{ les.lesson_date }})">
+                                    {{ les.day_num }}
+                                    {% if les.lesson_type == 'control' %}
+                                        <span class="badge-k">К({{ les.weight }})</span>
+                                    {% elif les.lesson_type == 'test' %}
+                                        <span class="badge-s">С({{ les.weight }})</span>
+                                    {% endif %}
+                                </th>
+                            {% endfor %}
+                        </tr>
+                        <tr>
+                            {% for les in lessons %}
+                                <th class="header-check" data-col="{{ loop.index0 }}">
+                                    <span class="check-actions">
+                                        <a href="/lesson/{{ les.id }}?period_id={{ selected_period }}" class="check-btn" title="Выставить оценки / Карточка урока">✔</a>
+                                        {% if access_mode == 'full' and les.lesson_type in ['control', 'test'] %}
+                                            <button type="button"
+                                                    class="btn-del-work-mini"
+                                                    onclick="deleteWorkFromJournal('{{ les.id }}')"
+                                                    title="Удалить эту проверочную колонку">✕</button>
+                                        {% endif %}
+                                    </span>
+                                </th>
+                            {% endfor %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for st in students %}
+                            <tr>
+                                <td class="student-name">{{ loop.index }}. {{ st.fio }}</td>
+                                {% for les in lessons %}
+                                    {% set c_val = cell_values.get((st.id, les.id), '') %}
+                                    {% set locked_cell = (access_mode == 'attendance_only' and c_val not in ['', 'Н', 'У', 'О']) %}
+                                    <td class="mark-cell" data-col="{{ loop.index0 }}">
+                                        <input type="text"
+                                               name="cell_{{ st.id }}_{{ les.id }}"
+                                               class="mark-input {% if locked_cell %}locked-cell{% endif %}"
+                                               value="{{ c_val }}"
+                                               {% if locked_cell %}readonly data-hard-lock="1"{% endif %}
+                                               autocomplete="off"
+                                               maxlength="7">
+                                    </td>
+                                {% endfor %}
+                                <td class="stat-cell">{{ student_stats[st.id].avg }}</td>
+                                <td class="final-cell">
+                                    <input type="text" name="final_period_{{ st.id }}" class="final-input"
+                                           value="{{ final_marks.get(st.id, '') }}"
+                                           placeholder="{{ student_stats[st.id].suggested }}"
+                                           {% if access_mode != 'full' %}readonly{% endif %}
+                                           maxlength="4" autocomplete="off">
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <div>
+                <button type="submit" class="btn-save">Сохранить журнал</button>
+            </div>
+        </form>
+    {% endif %}
+</div>
+
+<div id="gradePickerMenu">
+    <div class="picker-title">{% if access_mode == 'full' %}Оценка{% else %}Посещаемость{% endif %}</div>
+    {% if access_mode == 'full' %}
+        <button type="button" class="picker-btn" onclick="applyPickerGrade('5')">5</button>
+        <button type="button" class="picker-btn" onclick="applyPickerGrade('4')">4</button>
+        <button type="button" class="picker-btn" onclick="applyPickerGrade('3')">3</button>
+        <button type="button" class="picker-btn" onclick="applyPickerGrade('2')">2</button>
+        <button type="button" class="picker-btn" onclick="applyPickerGrade('Н')">Н</button>
+        <button type="button" class="picker-btn" onclick="applyPickerGrade('.')">Точка (.)</button>
+    {% else %}
+        <button type="button" class="picker-btn" onclick="applyPickerGrade('Н')">Н (Не был)</button>
+        <button type="button" class="picker-btn" onclick="applyPickerGrade('У')">У (Уваж.)</button>
+        <button type="button" class="picker-btn" onclick="applyPickerGrade('О')">О (Опоздал)</button>
+    {% endif %}
+    <button type="button" class="picker-btn btn-clear" onclick="applyPickerGrade('')">Очистить</button>
+</div>
+
+<form id="deleteJournalColForm" method="POST" action="" style="display: none;">
+    <input type="hidden" name="redirect_to" value="teacher">
+    <input type="hidden" name="period_id" value="{{ selected_period }}">
+</form>
+
+<script>
+    let activeInput = null;
+    let quickEditEnabled = false;
+
+    const picker = document.getElementById('gradePickerMenu');
+    const toggleBtn = document.getElementById('toggleQuickEditBtn');
+    const modeHint = document.getElementById('modeHint');
+    const accessMode = "{{ access_mode }}";
+
+    function colorizeGradeInput(el) {
+        el.classList.remove('grade-color-5', 'grade-color-4', 'grade-color-3', 'grade-color-2');
+        const v = el.value.trim();
+        if (!v) return;
+        if (v.includes('2')) el.classList.add('grade-color-2');
+        else if (v.includes('3')) el.classList.add('grade-color-3');
+        else if (v.includes('4')) el.classList.add('grade-color-4');
+        else if (v.includes('5')) el.classList.add('grade-color-5');
     }
 
-    if class_id and subject_id and period_id:
-        access_mode = check_teacher_access(cur, session.get("user_id"), session.get("role"), class_id, subject_id)
+    function setQuickEditMode(enabled) {
+        quickEditEnabled = enabled;
+        document.body.classList.toggle('quick-edit-on', enabled);
 
-        cur.execute("SELECT * FROM students WHERE class_id = %s ORDER BY fio", (class_id,))
-        students = cur.fetchall()
-        cur.execute("SELECT * FROM periods WHERE id = %s", (period_id,))
-        period = cur.fetchone()
+        if (toggleBtn) {
+            toggleBtn.classList.toggle('active', enabled);
+            toggleBtn.textContent = enabled
+                ? '✓ Быстрое редактирование ВКЛ (выключить)'
+                : '✎ Режим быстрого редактирования';
+        }
+        if (modeHint) {
+            modeHint.classList.toggle('editing', enabled);
+            modeHint.textContent = enabled
+                ? 'Клик по ячейке открывает только окно оценок (клавиатура на телефоне отключена)'
+                : 'Обычный ввод с клавиатуры (окошко выбора выключено)';
+        }
 
-        if period:
-            cur.execute("""
-                SELECT * FROM lessons 
-                WHERE class_id = %s AND subject_id = %s AND lesson_date BETWEEN %s AND %s 
-                ORDER BY lesson_date, lesson_number ASC, id ASC
-            """, (class_id, subject_id, period["start_date"], period["end_date"]))
-            lessons_raw = cur.fetchall()
-            
-            current_m_key = None
-            for les in lessons_raw:
-                dt = datetime.datetime.strptime(les["lesson_date"], "%Y-%m-%d").date()
-                les_dict = dict(les)
-                les_dict["day_num"] = dt.day
-                lessons.append(les_dict)
+        document.querySelectorAll('.mark-input').forEach(input => {
+            if (input.getAttribute('data-hard-lock') === '1') return;
 
-                m_key = (dt.year, dt.month)
-                if current_m_key != m_key:
-                    current_m_key = m_key
-                    month_groups.append({
-                        "name": months_ru.get(dt.month, ""),
-                        "count": 1
-                    })
-                else:
-                    month_groups[-1]["count"] += 1
-
-        cur.execute("""
-            SELECT g.* FROM grades g JOIN lessons l ON g.lesson_id = l.id WHERE l.class_id = %s AND l.subject_id = %s
-        """, (class_id, subject_id))
-        raw_grades = cur.fetchall()
-
-        grades_lookup = {}
-        for g in raw_grades:
-            key = (g["student_id"], g["lesson_id"])
-            if key not in grades_lookup:
-                grades_lookup[key] = {}
-            grades_lookup[key][g["grade_type"]] = g
-
-        for key, g_dict in grades_lookup.items():
-            g_cl = g_dict.get("class", {}).get("grade", "")
-            g_hw = g_dict.get("homework", {}).get("grade", "")
-            
-            if g_cl and g_hw:
-                cell_values[key] = f"{g_cl}/{g_hw}"
-            elif g_cl:
-                cell_values[key] = g_cl
-            elif g_hw:
-                cell_values[key] = f"/{g_hw}"
-
-        cur.execute("""
-            SELECT student_id, grade FROM final_grades
-            WHERE subject_id = %s AND period_id = %s AND grade_type = 'period'
-        """, (subject_id, period_id))
-        for fg in cur.fetchall():
-            final_marks[fg["student_id"]] = fg["grade"]
-
-        valid_lesson_ids = {l["id"] for l in lessons}
-        for st in students:
-            total_score = 0.0
-            total_weight = 0
-
-            for l_id in valid_lesson_ids:
-                g_dict = grades_lookup.get((st["id"], l_id), {})
-                for g_t in ['class', 'homework', 'test', 'control']:
-                    g_obj = g_dict.get(g_t)
-                    if g_obj and g_obj["grade"] in ["2", "3", "4", "5"]:
-                        w = g_obj["weight"] if g_obj["weight"] else 1
-                        total_score += int(g_obj["grade"]) * w
-                        total_weight += w
-            
-            avg = round(total_score / total_weight, 2) if total_weight > 0 else 0.0
-            suggested = ""
-            if avg >= 4.5: suggested = "5"
-            elif avg >= 3.5: suggested = "4"
-            elif avg >= 2.5: suggested = "3"
-            elif avg > 0: suggested = "2"
-
-            student_stats[st["id"]] = {
-                "avg": f"{avg:.2f}" if avg > 0 else "-",
-                "suggested": suggested
+            if (enabled) {
+                input.setAttribute('inputmode', 'none');
+                input.setAttribute('readonly', 'readonly');
+            } else {
+                input.removeAttribute('inputmode');
+                input.removeAttribute('readonly');
             }
-
-    cur.close()
-    conn.close()
-
-    return render_template(
-        "teacher.html",
-        fio=session.get("fio"),
-        role=session.get("role"),
-        classes=classes,
-        subjects=subjects,
-        periods=periods,
-        selected_class=class_id,
-        selected_subject=subject_id,
-        selected_period=period_id,
-        students=students,
-        lessons=lessons,
-        month_groups=month_groups,
-        cell_values=cell_values,
-        student_stats=student_stats,
-        final_marks=final_marks,
-        access_mode=access_mode
-    )
-
-
-# --- ВКЛАДКА "ИТОГИ" (ЧЕТВЕРТИ, ГОД, ЭКЗАМЕН, ИТОГ) ---
-@app.route("/totals", methods=["GET", "POST"])
-def totals_panel():
-    if "user_id" not in session or session.get("role") == "student":
-        return redirect(url_for("login"))
-
-    conn = get_db()
-    cur = conn.cursor()
-
-    user_id = session.get("user_id")
-    role = session.get("role")
-
-    homeroom_class_id = None
-    teacher_sub_ids = set()
-
-    if role == "teacher":
-        cur.execute("SELECT homeroom_class_id FROM users WHERE id = %s", (user_id,))
-        u_row = cur.fetchone()
-        if u_row and u_row.get("homeroom_class_id"):
-            homeroom_class_id = int(u_row["homeroom_class_id"])
-
-        cur.execute("SELECT subject_id FROM teacher_subjects WHERE user_id = %s", (user_id,))
-        teacher_sub_ids = {int(r["subject_id"]) for r in cur.fetchall()}
-
-    class_id = request.args.get("class_id", type=int) or request.form.get("class_id", type=int)
-    subject_id = request.args.get("subject_id", type=int) or request.form.get("subject_id", type=int)
-
-    if not class_id and homeroom_class_id:
-        class_id = homeroom_class_id
-
-    if request.method == "POST":
-        c_id = request.form.get("class_id", type=int)
-        s_id = request.form.get("subject_id", type=int)
-
-        if c_id and s_id:
-            access = check_teacher_access(cur, user_id, role, c_id, s_id)
-            if access != "full":
-                flash("У вас нет прав выставлять итоговые оценки по этому предмету!", "error")
-            else:
-                for key, val in request.form.items():
-                    f_val = val.strip()
-                    # Четвертные оценки: period_<period_id>_<student_id>
-                    if key.startswith("period_"):
-                        parts = key.split("_")
-                        if len(parts) == 3:
-                            p_id, st_id = int(parts[1]), int(parts[2])
-                            if f_val:
-                                cur.execute("""
-                                    INSERT INTO final_grades (student_id, subject_id, period_id, grade_type, grade)
-                                    VALUES (%s, %s, %s, 'period', %s)
-                                    ON CONFLICT (student_id, subject_id, period_id, grade_type)
-                                    DO UPDATE SET grade = EXCLUDED.grade
-                                """, (st_id, s_id, p_id, f_val))
-                            else:
-                                cur.execute("""
-                                    DELETE FROM final_grades
-                                    WHERE student_id = %s AND subject_id = %s AND period_id = %s AND grade_type = 'period'
-                                """, (st_id, s_id, p_id))
-
-                    # Год, экзамен, итог: final_<type>_<student_id>
-                    elif key.startswith("final_"):
-                        parts = key.split("_")
-                        if len(parts) == 3:
-                            f_type, st_id = parts[1], int(parts[2])
-                            if f_type in ("year", "exam", "final"):
-                                if f_val:
-                                    cur.execute("""
-                                        INSERT INTO final_grades (student_id, subject_id, period_id, grade_type, grade)
-                                        VALUES (%s, %s, 0, %s, %s)
-                                        ON CONFLICT (student_id, subject_id, period_id, grade_type)
-                                        DO UPDATE SET grade = EXCLUDED.grade
-                                    """, (st_id, s_id, f_type, f_val))
-                                else:
-                                    cur.execute("""
-                                        DELETE FROM final_grades
-                                        WHERE student_id = %s AND subject_id = %s AND period_id = 0 AND grade_type = %s
-                                    """, (st_id, s_id, f_type))
-
-                conn.commit()
-                flash("Итоговые оценки успешно сохранены и обновлены в дневниках учеников!", "success")
-
-        cur.close()
-        conn.close()
-        return redirect(url_for("totals_panel", class_id=c_id, subject_id=s_id))
-
-    cur.execute("SELECT * FROM classes ORDER BY name")
-    all_classes = cur.fetchall()
-
-    # Доступные классы для выставления итогов
-    if role == "admin" or teacher_sub_ids:
-        available_classes = all_classes
-    elif homeroom_class_id:
-        available_classes = [c for c in all_classes if c["id"] == homeroom_class_id]
-    else:
-        available_classes = []
-
-    # Доступные предметы для выбранного класса
-    available_subjects = []
-    if class_id:
-        class_subs = get_subjects_for_class(cur, class_id)
-        if role == "admin" or (homeroom_class_id and int(class_id) == homeroom_class_id):
-            available_subjects = class_subs
-        else:
-            available_subjects = [s for s in class_subs if s["id"] in teacher_sub_ids]
-
-    valid_sub_ids = {s["id"] for s in available_subjects}
-    if subject_id and subject_id not in valid_sub_ids:
-        subject_id = None
-
-    cur.execute("SELECT * FROM periods ORDER BY start_date")
-    periods = cur.fetchall()
-
-    students = []
-    period_avgs = {}
-    saved_totals = {}
-    can_edit = False
-
-    if class_id and subject_id:
-        can_edit = (check_teacher_access(cur, user_id, role, class_id, subject_id) == "full")
-        cur.execute("SELECT * FROM students WHERE class_id = %s ORDER BY fio", (class_id,))
-        students = cur.fetchall()
-
-        # Считаем средний балл каждого ученика по каждой четверти
-        for p in periods:
-            cur.execute("""
-                SELECT g.student_id, g.grade, g.weight
-                FROM grades g
-                JOIN lessons l ON g.lesson_id = l.id
-                WHERE l.class_id = %s AND l.subject_id = %s AND l.lesson_date BETWEEN %s AND %s
-            """, (class_id, subject_id, p["start_date"], p["end_date"]))
-            scores = {}
-            weights = {}
-            for r in cur.fetchall():
-                if r["grade"] in ["2", "3", "4", "5"]:
-                    st_i = r["student_id"]
-                    w = r["weight"] if r["weight"] else 1
-                    scores[st_i] = scores.get(st_i, 0.0) + int(r["grade"]) * w
-                    weights[st_i] = weights.get(st_i, 0) + w
-
-            for st in students:
-                st_i = st["id"]
-                if weights.get(st_i, 0) > 0:
-                    period_avgs[(st_i, p["id"])] = f"{round(scores[st_i] / weights[st_i], 2):.2f}"
-                else:
-                    period_avgs[(st_i, p["id"])] = "-"
-
-        # Загружаем сохранённые ручные оценки
-        cur.execute("""
-            SELECT student_id, period_id, grade_type, grade
-            FROM final_grades
-            WHERE subject_id = %s
-        """, (subject_id,))
-        for fg in cur.fetchall():
-            saved_totals[(fg["student_id"], fg["period_id"], fg["grade_type"])] = fg["grade"]
-
-    cur.close()
-    conn.close()
-
-    return render_template(
-        "totals.html",
-        fio=session.get("fio"),
-        role=role,
-        homeroom_class_id=homeroom_class_id,
-        classes=available_classes,
-        subjects=available_subjects,
-        periods=periods,
-        selected_class=class_id,
-        selected_subject=subject_id,
-        students=students,
-        period_avgs=period_avgs,
-        saved_totals=saved_totals,
-        can_edit=can_edit
-    )
-
-
-# --- УДАЛЕНИЕ ПРОВЕРОЧНОЙ КОЛОНКИ ---
-@app.route("/lesson/delete/<int:lesson_id>", methods=["POST"])
-def delete_lesson_route(lesson_id):
-    if "user_id" not in session or session.get("role") == "student":
-        return redirect(url_for("login"))
-
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute("SELECT class_id, subject_id, lesson_date, parent_id FROM lessons WHERE id = %s", (lesson_id,))
-    les = cur.fetchone()
-
-    period_id = request.form.get("period_id", type=int)
-
-    if les:
-        access = check_teacher_access(cur, session.get("user_id"), session.get("role"), les["class_id"], les["subject_id"])
-        if access != "full":
-            flash("У вас нет прав удалять работы по чужому предмету!", "error")
-            cur.close()
-            conn.close()
-            return redirect(url_for("teacher_panel", class_id=les["class_id"], subject_id=les["subject_id"], period_id=period_id))
-
-        if not period_id:
-            cur.execute("SELECT id FROM periods WHERE %s BETWEEN start_date AND end_date LIMIT 1", (les["lesson_date"],))
-            p_row = cur.fetchone()
-            period_id = p_row["id"] if p_row else None
-
-        cur.execute("DELETE FROM grades WHERE lesson_id = %s", (lesson_id,))
-        cur.execute("DELETE FROM lessons WHERE id = %s", (lesson_id,))
-        conn.commit()
-        flash("Колонка работы успешно удалена!", "info")
-
-    cur.close()
-    conn.close()
-
-    redirect_to = request.form.get("redirect_to", "teacher")
-    if redirect_to == "lesson" and les and les["parent_id"]:
-        return redirect(url_for("edit_lesson", lesson_id=les["parent_id"], period_id=period_id))
-    elif les:
-        return redirect(url_for("teacher_panel", class_id=les["class_id"], subject_id=les["subject_id"], period_id=period_id))
-    return redirect(url_for("teacher_panel"))
-
-
-# --- КАРТОЧКА УРОКА ---
-@app.route("/lesson/<int:lesson_id>", methods=["GET", "POST"])
-def edit_lesson(lesson_id):
-    if "user_id" not in session or session.get("role") == "student":
-        return redirect(url_for("login"))
-
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute("""
-        SELECT l.*, c.name as class_name, s.name as subject_name 
-        FROM lessons l 
-        JOIN classes c ON l.class_id = c.id 
-        JOIN subjects s ON l.subject_id = s.id 
-        WHERE l.id = %s
-    """, (lesson_id,))
-    lesson = cur.fetchone()
-
-    if not lesson:
-        cur.close()
-        conn.close()
-        return "Урок не найден", 404
-
-    access_mode = check_teacher_access(cur, session.get("user_id"), session.get("role"), lesson["class_id"], lesson["subject_id"])
-    main_lesson_id = lesson["parent_id"] if lesson.get("parent_id") else lesson["id"]
-
-    period_id = request.args.get("period_id", type=int) or request.form.get("period_id", type=int)
-    if not period_id:
-        cur.execute("SELECT id FROM periods WHERE %s BETWEEN start_date AND end_date LIMIT 1", (lesson["lesson_date"],))
-        p_row = cur.fetchone()
-        if p_row:
-            period_id = p_row["id"]
-        else:
-            cur.execute("SELECT id FROM periods ORDER BY start_date ASC LIMIT 1")
-            first_p = cur.fetchone()
-            period_id = first_p["id"] if first_p else None
-
-    if request.method == "POST":
-        action = request.form.get("action")
-        
-        if action == "add_work_column":
-            if access_mode != "full":
-                flash("Нельзя создавать проверочные работы по чужому предмету!", "error")
-                cur.close()
-                conn.close()
-                return redirect(url_for("edit_lesson", lesson_id=main_lesson_id, period_id=period_id))
-
-            work_type = request.form.get("work_type", "control")
-            work_weight = request.form.get("work_weight", 1, type=int)
-            work_title = "Контрольная работа" if work_type == "control" else "Самостоятельная работа"
-
-            cur.execute("""
-                INSERT INTO lessons (class_id, subject_id, lesson_date, lesson_number, topic, homework, is_held, lesson_type, weight, parent_id)
-                VALUES (%s, %s, %s, %s, %s, '', 1, %s, %s, %s)
-            """, (lesson["class_id"], lesson["subject_id"], lesson["lesson_date"], lesson["lesson_number"], work_title, work_type, work_weight, main_lesson_id))
-            conn.commit()
-            flash(f"Колонка «{work_title}» создана!", "success")
-            cur.close()
-            conn.close()
-            return redirect(url_for("edit_lesson", lesson_id=main_lesson_id, period_id=period_id))
-
-        elif action in ["save_all", "save_and_return"]:
-            if access_mode == "full":
-                topic = request.form.get("topic", "").strip()
-                homework = request.form.get("homework", "").strip()
-                is_held = 1 if request.form.get("is_held") == "on" else 0
-                cur.execute("UPDATE lessons SET topic = %s, homework = %s, is_held = %s WHERE id = %s", (topic, homework, is_held, main_lesson_id))
-
-            cur.execute("""
-                SELECT id, lesson_type, weight FROM lessons 
-                WHERE id = %s OR parent_id = %s OR (class_id = %s AND subject_id = %s AND lesson_date = %s AND lesson_type != 'lesson')
-            """, (main_lesson_id, main_lesson_id, lesson["class_id"], lesson["subject_id"], lesson["lesson_date"]))
-            all_work_cols = cur.fetchall()
-
-            cur.execute("SELECT id FROM students WHERE class_id = %s", (lesson["class_id"],))
-            class_students = cur.fetchall()
-
-            for st in class_students:
-                st_id = st["id"]
-                att_val = request.form.get(f"attend_{st_id}", "").strip().upper()
-
-                if access_mode == "attendance_only":
-                    cur.execute("SELECT id, grade FROM grades WHERE student_id = %s AND lesson_id = %s AND grade_type = 'class'", (st_id, main_lesson_id))
-                    exist_cl = cur.fetchone()
-                    if att_val in ["Н", "У", "О"]:
-                        if not exist_cl or exist_cl["grade"] in ["Н", "У", "О"]:
-                            if exist_cl:
-                                cur.execute("UPDATE grades SET grade = %s WHERE id = %s", (att_val, exist_cl["id"]))
-                            else:
-                                cur.execute("INSERT INTO grades (student_id, lesson_id, grade, grade_type, weight) VALUES (%s, %s, %s, 'class', 1)", (st_id, main_lesson_id, att_val))
-                    elif att_val == "" and exist_cl and exist_cl["grade"] in ["Н", "У", "О"]:
-                        cur.execute("DELETE FROM grades WHERE id = %s", (exist_cl["id"],))
-                    continue
-
-                for col in all_work_cols:
-                    col_id = col["id"]
-                    c_weight = col["weight"] if col.get("weight") else 1
-
-                    if col_id == main_lesson_id:
-                        cl_val = request.form.get(f"class_grade_{st_id}", "").strip().upper()
-                        if att_val and not cl_val:
-                            cl_val = att_val
-
-                        cur.execute("SELECT id FROM grades WHERE student_id = %s AND lesson_id = %s AND grade_type = 'class'", (st_id, col_id))
-                        exist_cl = cur.fetchone()
-                        if cl_val in ["2", "3", "4", "5", "Н", "У", "О", "."]:
-                            if exist_cl:
-                                cur.execute("UPDATE grades SET grade = %s WHERE id = %s", (cl_val, exist_cl["id"]))
-                            else:
-                                cur.execute("INSERT INTO grades (student_id, lesson_id, grade, grade_type, weight) VALUES (%s, %s, %s, 'class', 1)", (st_id, col_id, cl_val))
-                        elif exist_cl:
-                            cur.execute("DELETE FROM grades WHERE id = %s", (exist_cl["id"],))
-
-                        hw_val = request.form.get(f"hw_grade_{st_id}", "").strip().upper()
-                        cur.execute("SELECT id FROM grades WHERE student_id = %s AND lesson_id = %s AND grade_type = 'homework'", (st_id, col_id))
-                        exist_hw = cur.fetchone()
-                        if hw_val in ["2", "3", "4", "5", "Н", "У", "О", "."]:
-                            if exist_hw:
-                                cur.execute("UPDATE grades SET grade = %s WHERE id = %s", (hw_val, exist_hw["id"]))
-                            else:
-                                cur.execute("INSERT INTO grades (student_id, lesson_id, grade, grade_type, weight) VALUES (%s, %s, %s, 'homework', 1)", (st_id, col_id, hw_val))
-                        elif exist_hw:
-                            cur.execute("DELETE FROM grades WHERE id = %s", (exist_hw["id"],))
-                    else:
-                        work_val = request.form.get(f"work_grade_{col_id}_{st_id}", "").strip().upper()
-                        cur.execute("SELECT id FROM grades WHERE student_id = %s AND lesson_id = %s AND grade_type = 'class'", (st_id, col_id))
-                        exist_w = cur.fetchone()
-                        if work_val in ["2", "3", "4", "5", "Н", "У", "О", "."]:
-                            if exist_w:
-                                cur.execute("UPDATE grades SET grade = %s, weight = %s WHERE id = %s", (work_val, c_weight, exist_w["id"]))
-                            else:
-                                cur.execute("INSERT INTO grades (student_id, lesson_id, grade, grade_type, weight) VALUES (%s, %s, %s, 'class', %s)", (st_id, col_id, work_val, c_weight))
-                        elif exist_w:
-                            cur.execute("DELETE FROM grades WHERE id = %s", (exist_w["id"],))
-
-            conn.commit()
-            flash("Данные сохранены!", "success")
-
-            if action == "save_and_return":
-                cur.close()
-                conn.close()
-                return redirect(url_for("teacher_panel", class_id=lesson["class_id"], subject_id=lesson["subject_id"], period_id=period_id))
-
-            cur.close()
-            conn.close()
-            return redirect(url_for("edit_lesson", lesson_id=main_lesson_id, period_id=period_id))
-
-    cur.execute("""
-        SELECT * FROM lessons 
-        WHERE (parent_id = %s OR (class_id = %s AND subject_id = %s AND lesson_date = %s AND id != %s))
-        ORDER BY id ASC
-    """, (main_lesson_id, lesson["class_id"], lesson["subject_id"], lesson["lesson_date"], main_lesson_id))
-    extra_works = cur.fetchall()
-
-    cur.execute("SELECT * FROM students WHERE class_id = %s ORDER BY fio", (lesson["class_id"],))
-    students = cur.fetchall()
-
-    all_ids = [main_lesson_id] + [w["id"] for w in extra_works]
-    cur.execute("SELECT * FROM grades WHERE lesson_id = ANY(%s)", (all_ids,))
-    raw_grades = cur.fetchall()
-    
-    lesson_grades = {}
-    for g in raw_grades:
-        g_type = g["grade_type"] if "grade_type" in g.keys() and g["grade_type"] else "class"
-        lesson_grades[(g["student_id"], g["lesson_id"], g_type)] = g["grade"]
-
-    cur.close()
-    conn.close()
-
-    return render_template(
-        "lesson_card.html",
-        fio=session.get("fio"),
-        lesson=lesson,
-        extra_works=extra_works,
-        students=students,
-        lesson_grades=lesson_grades,
-        period_id=period_id,
-        access_mode=access_mode
-    )
-
-
-# --- ЛИЧНЫЙ ЭЛЕКТРОННЫЙ ДНЕВНИК УЧЕНИКА ---
-@app.route("/diary")
-def student_diary():
-    if "user_id" not in session:
-        return redirect(url_for("login"))
-
-    role = session.get("role")
-    if role != "student":
-        return render_template(
-            "diary.html",
-            role=role,
-            fio=session.get("fio", ""),
-            is_student=False
-        )
-
-    conn = get_db()
-    cur = conn.cursor()
-
-    class_id = session.get("class_id")
-    student_id = session.get("student_id")
-    student_fio = session.get("fio", "")
-
-    selected_date_str = request.args.get("date", datetime.date.today().isoformat())
-    try:
-        sel_dt = datetime.datetime.strptime(selected_date_str, "%Y-%m-%d").date()
-    except ValueError:
-        sel_dt = datetime.date.today()
-        selected_date_str = sel_dt.isoformat()
-
-    selected_period = request.args.get("period_id", type=int)
-    active_tab = request.args.get("tab", "diary")  # 'diary' или 'grades'
-
-    cur.execute("SELECT name FROM classes WHERE id = %s", (class_id,))
-    c_row = cur.fetchone()
-    class_name = c_row["name"] if c_row else ""
-
-    cur.execute("SELECT * FROM periods ORDER BY start_date")
-    periods = cur.fetchall()
-    if not selected_period and periods:
-        today_iso = datetime.date.today().isoformat()
-        cur_p = next((p for p in periods if p["start_date"] <= today_iso <= p["end_date"]), None)
-        selected_period = cur_p["id"] if cur_p else periods[0]["id"]
-
-    # Расчёт недели (Понедельник - Суббота)
-    monday = sel_dt - datetime.timedelta(days=sel_dt.weekday())
-    saturday = monday + datetime.timedelta(days=5)
-    prev_week_date = (monday - datetime.timedelta(days=7)).isoformat()
-    next_week_date = (monday + datetime.timedelta(days=7)).isoformat()
-    week_range_str = f"{monday.strftime('%d.%m.%Y')} - {saturday.strftime('%d.%m.%Y')}"
-    today_dt = datetime.date.today()
-
-    weekdays_full = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота"]
-    months_gen = {
-        1: "января", 2: "февраля", 3: "марта", 4: "апреля",
-        5: "мая", 6: "июня", 7: "июля", 8: "августа",
-        9: "сентября", 10: "октября", 11: "ноября", 12: "декабря"
+        });
+
+        if (!enabled) {
+            picker.style.display = 'none';
+            highlightCol(null);
+        }
     }
 
-    left_days = []
-    right_days = []
+    if (toggleBtn) {
+        toggleBtn.addEventListener('click', () => {
+            setQuickEditMode(!quickEditEnabled);
+        });
+    }
 
-    if class_id:
-        cur.execute("""
-            SELECT l.*, s.name as subject_name
-            FROM lessons l
-            JOIN subjects s ON l.subject_id = s.id
-            WHERE l.class_id = %s AND l.lesson_date BETWEEN %s AND %s
-            ORDER BY l.lesson_date ASC, l.lesson_number ASC, l.id ASC
-        """, (class_id, monday.isoformat(), saturday.isoformat()))
-        week_lessons = cur.fetchall()
+    document.querySelectorAll('.mark-input, .final-input').forEach(inp => {
+        colorizeGradeInput(inp);
+        inp.addEventListener('input', () => colorizeGradeInput(inp));
+    });
 
-        grades_by_lesson = {}
-        if student_id and week_lessons:
-            les_ids = [l["id"] for l in week_lessons]
-            cur.execute("""
-                SELECT lesson_id, grade, grade_type, weight
-                FROM grades
-                WHERE student_id = %s AND lesson_id = ANY(%s)
-            """, (student_id, les_ids))
-            for g in cur.fetchall():
-                grades_by_lesson.setdefault(g["lesson_id"], []).append(g)
+    document.querySelectorAll('.mark-input').forEach(input => {
+        if (input.getAttribute('data-hard-lock') === '1') return;
 
-        lessons_by_date = {}
-        extra_by_date_subj = {}
-        for l in week_lessons:
-            d_str = l["lesson_date"]
-            if l["lesson_type"] == "lesson":
-                lessons_by_date.setdefault(d_str, {})[l["lesson_number"]] = l
-            else:
-                extra_by_date_subj.setdefault((d_str, l["subject_id"]), []).append(l)
+        input.addEventListener('click', function(e) {
+            activeInput = this;
+            highlightCol(this.parentElement.getAttribute('data-col'));
 
-        for day_idx in range(6):
-            cur_d = monday + datetime.timedelta(days=day_idx)
-            d_iso = cur_d.isoformat()
-            day_title = f"{weekdays_full[day_idx]}, {cur_d.day} {months_gen[cur_d.month]} {cur_d.year} г."
-
-            slots = []
-            day_map = lessons_by_date.get(d_iso, {})
-            for num in range(1, 10):
-                les = day_map.get(num)
-                if les:
-                    les_grades = []
-                    for g in grades_by_lesson.get(les["id"], []):
-                        les_grades.append({"val": g["grade"], "tag": ""})
-                    for ext in extra_by_date_subj.get((d_iso, les["subject_id"]), []):
-                        tag = "К" if ext["lesson_type"] == "control" else "С"
-                        for g in grades_by_lesson.get(ext["id"], []):
-                            les_grades.append({"val": g["grade"], "tag": tag})
-
-                    slots.append({
-                        "num": num,
-                        "subject": les["subject_name"],
-                        "homework": les["homework"] or "",
-                        "grades": les_grades
-                    })
-                else:
-                    slots.append({
-                        "num": num,
-                        "subject": "",
-                        "homework": "",
-                        "grades": []
-                    })
-
-            day_block = {
-                "date_iso": d_iso,
-                "title": day_title,
-                "is_today": (cur_d == today_dt),
-                "slots": slots
+            if (!quickEditEnabled) {
+                picker.style.display = 'none';
+                return;
             }
-            if day_idx < 3:
-                left_days.append(day_block)
-            else:
-                right_days.append(day_block)
 
-    # Вкладка "Итоговые оценки": все предметы класса, все четверти, Год, Экзамен, Итог
-    quarter_summary = []
-    if class_id and student_id:
-        class_subjects = get_subjects_for_class(cur, class_id)
-        period_obj = next((p for p in periods if p["id"] == selected_period), None)
+            e.stopPropagation();
+            this.blur();
 
-        cur.execute("""
-            SELECT subject_id, period_id, grade_type, grade
-            FROM final_grades
-            WHERE student_id = %s
-        """, (student_id,))
-        fg_map = {}
-        for row in cur.fetchall():
-            fg_map[(row["subject_id"], row["period_id"], row["grade_type"])] = row["grade"]
+            const rect = this.getBoundingClientRect();
+            let topPos = rect.bottom + 2;
+            let leftPos = rect.left;
 
-        for sub in class_subjects:
-            sub_id = sub["id"]
-            cur.execute("""
-                SELECT g.grade, g.weight, l.lesson_date
-                FROM grades g
-                JOIN lessons l ON g.lesson_id = l.id
-                WHERE g.student_id = %s AND l.class_id = %s AND l.subject_id = %s
-                  AND (%s IS NULL OR l.lesson_date BETWEEN %s AND %s)
-                ORDER BY l.lesson_date ASC, l.id ASC
-            """, (
-                student_id, class_id, sub_id,
-                period_obj["start_date"] if period_obj else None,
-                period_obj["start_date"] if period_obj else "1900-01-01",
-                period_obj["end_date"] if period_obj else "2999-12-31"
-            ))
-            raw_sub_grades = cur.fetchall()
+            if (leftPos + 125 > window.innerWidth) {
+                leftPos = window.innerWidth - 132;
+            }
+            if (topPos + 240 > window.innerHeight) {
+                topPos = Math.max(8, rect.top - 235);
+            }
 
-            sc, wt = 0.0, 0
-            marks_list = []
-            for r in raw_sub_grades:
-                marks_list.append(r["grade"])
-                if r["grade"] in ["2", "3", "4", "5"]:
-                    w = r["weight"] if r["weight"] else 1
-                    sc += int(r["grade"]) * w
-                    wt += w
+            picker.style.top = topPos + 'px';
+            picker.style.left = leftPos + 'px';
+            picker.style.display = 'block';
+        });
 
-            avg_val = f"{round(sc / wt, 2):.2f}" if wt > 0 else "-"
+        input.addEventListener('focus', function() {
+            activeInput = this;
+            highlightCol(this.parentElement.getAttribute('data-col'));
+            if (quickEditEnabled) {
+                this.blur();
+            }
+        });
+    });
 
-            all_periods_grades = {}
-            for p in periods:
-                all_periods_grades[p["id"]] = fg_map.get((sub_id, p["id"], "period"), "")
+    function applyPickerGrade(val) {
+        if (!activeInput || !quickEditEnabled) return;
 
-            quarter_summary.append({
-                "subject": sub["name"],
-                "marks": marks_list,
-                "avg": avg_val,
-                "periods_grades": all_periods_grades,
-                "year_grade": fg_map.get((sub_id, 0, "year"), ""),
-                "exam_grade": fg_map.get((sub_id, 0, "exam"), ""),
-                "final_grade": fg_map.get((sub_id, 0, "final"), "")
-            })
+        let current = activeInput.value.trim();
+        if (val === '') {
+            activeInput.value = '';
+        } else if (val === '.' || accessMode !== 'full') {
+            activeInput.value = val;
+        } else {
+            if (current && !current.includes('/') && current !== '.') {
+                activeInput.value = current + '/' + val;
+            } else {
+                activeInput.value = val;
+            }
+        }
+        picker.style.display = 'none';
+        colorizeGradeInput(activeInput);
+    }
 
-    cur.close()
-    conn.close()
+    function highlightCol(colIdx) {
+        document.querySelectorAll('.col-highlight').forEach(el => el.classList.remove('col-highlight'));
+        if (colIdx !== null && colIdx !== undefined) {
+            document.querySelectorAll(`[data-col="${colIdx}"]`).forEach(el => el.classList.add('col-highlight'));
+        }
+    }
 
-    return render_template(
-        "diary.html",
-        is_student=True,
-        fio=student_fio,
-        class_name=class_name,
-        role=role,
-        periods=periods,
-        selected_date=selected_date_str,
-        selected_period=selected_period,
-        active_tab=active_tab,
-        week_range_str=week_range_str,
-        prev_week_date=prev_week_date,
-        next_week_date=next_week_date,
-        left_days=left_days,
-        right_days=right_days,
-        quarter_summary=quarter_summary
-    )
+    document.addEventListener('click', function(e) {
+        if (!picker.contains(e.target) && !e.target.classList.contains('mark-input')) {
+            picker.style.display = 'none';
+            highlightCol(null);
+        }
+    });
 
-
-# --- СВОДНАЯ ВЕДОМОСТЬ ---
-@app.route("/report")
-def class_report():
-    if "user_id" not in session or session.get("role") == "student":
-        return redirect(url_for("login"))
-    
-    conn = get_db()
-    cur = conn.cursor()
-    class_id = request.args.get("class_id", type=int)
-    period_id = request.args.get("period_id", type=int)
-
-    cur.execute("SELECT * FROM classes ORDER BY name")
-    classes = cur.fetchall()
-    cur.execute("SELECT * FROM periods ORDER BY start_date")
-    periods = cur.fetchall()
-    
-    report_data = []
-    subjects = []
-    
-    if class_id and period_id:
-        cur.execute("SELECT * FROM students WHERE class_id = %s ORDER BY fio", (class_id,))
-        students = cur.fetchall()
-        subjects = get_subjects_for_class(cur, class_id)
-        cur.execute("SELECT * FROM periods WHERE id = %s", (period_id,))
-        period = cur.fetchone()
-
-        for st in students:
-            st_row = {"fio": st["fio"], "marks": {}}
-            for sub in subjects:
-                cur.execute("""
-                    SELECT g.grade, g.weight FROM grades g 
-                    JOIN lessons l ON g.lesson_id = l.id 
-                    WHERE g.student_id = %s AND l.class_id = %s AND l.subject_id = %s AND l.lesson_date BETWEEN %s AND %s
-                """, (st["id"], class_id, sub["id"], period["start_date"], period["end_date"]))
-                raw = cur.fetchall()
-
-                sc, wt = 0.0, 0
-                for r in raw:
-                    if r["grade"] in ["2", "3", "4", "5"]:
-                        w = r["weight"] if r["weight"] else 1
-                        sc += int(r["grade"]) * w
-                        wt += w
-                
-                avg_sub = round(sc / wt, 2) if wt > 0 else "-"
-                st_row["marks"][sub["id"]] = avg_sub
-            report_data.append(st_row)
-
-    cur.close()
-    conn.close()
-    return render_template("report.html", fio=session.get("fio"), classes=classes, periods=periods, subjects=subjects, report_data=report_data, selected_class=class_id, selected_period=period_id)
-
-
-if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=8080, debug=True)
+    function deleteWorkFromJournal(lesId) {
+        if (confirm("Вы точно хотите удалить эту проверочную колонку из журнала?")) {
+            const f = document.getElementById('deleteJournalColForm');
+            f.action = '/lesson/delete/' + lesId;
+            f.submit();
+        }
+    }
+</script>
+</body>
+</html>
