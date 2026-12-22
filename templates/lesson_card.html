@@ -31,6 +31,8 @@
         .page-heading { font-size: 20px; font-weight: 400; color: #4678a8; }
 
         .page-container { padding: 12px 18px 24px; max-width: 1150px; }
+        .access-banner { background: #fff8e1; color: #7c5800; border: 1px solid #f0c36d; padding: 7px 12px; margin-bottom: 12px; font-size: 12px; border-radius: 2px; }
+
         .action-bar { display: flex; gap: 8px; margin-bottom: 12px; align-items: center; flex-wrap: wrap; }
         .btn-action { font-size: 12px; font-weight: 600; padding: 6px 16px; border: 1px solid #9ab8d5; background: #f2f6fa; color: #1f4f7f; cursor: pointer; border-radius: 2px; font-family: inherit; }
         .btn-action:hover { background: #e1ecf6; }
@@ -44,6 +46,7 @@
         .info-field { flex: 1; }
         .info-field input[type="text"] { width: 100%; height: 28px; padding: 4px 8px; font-size: 12px; border: 1px solid #d0d7de; background: #f4f6f8; border-radius: 2px; font-family: inherit; outline: none; }
         .info-field input[type="text"]:focus { background: #fff; border-color: #4b84bd; }
+        .info-field input[readonly], .homework-block textarea[readonly] { color: #64748b; background: #f1f5f9; }
 
         .homework-block { flex: 1; min-width: 300px; max-width: 520px; }
         .homework-title { font-size: 12px; font-weight: 600; color: #2b3540; margin-bottom: 5px; }
@@ -68,7 +71,8 @@
         td.cell-student { text-align: left; background: #fff; padding: 5px 10px; white-space: nowrap; }
         td.cell-mark { background: #fff; padding: 0 !important; height: 28px; width: 95px; }
         input.asu-row-input { width: 100%; height: 27px; border: none !important; outline: none !important; background: transparent; text-align: center; font-size: 12px; font-weight: 700; font-family: inherit; color: #1e293b; cursor: pointer; padding: 0; margin: 0; display: block; }
-        input.asu-row-input:focus { background: #fffde7 !important; box-shadow: inset 0 0 0 1px #2f80cc !important; }
+        input.asu-row-input[readonly] { cursor: default; background: #f8fafc; color: #475569; }
+        input.asu-row-input:focus:not([readonly]) { background: #fffde7 !important; box-shadow: inset 0 0 0 1px #2f80cc !important; }
         tbody tr:hover td.cell-mark, tbody tr:hover td.cell-student, tbody tr:hover td.cell-attend { background-color: #c9e2f5; }
 
         .btn-del-header { display: inline-block; background: #dc3545; color: #fff; border: 1px solid #b02a37; border-radius: 2px; font-size: 10px; font-weight: 600; padding: 1px 5px; margin-top: 3px; cursor: pointer; }
@@ -76,6 +80,7 @@
 
         td.cell-attend { padding: 2px 5px; background: #fff; }
         td.cell-attend select { width: 100%; font-size: 12px; padding: 2px; border: 1px solid #cbd9e6; background: #f8fafc; border-radius: 2px; }
+        td.cell-attend select:disabled { color: #94a3b8; background: #f1f5f9; }
 
         .flash-msg { background: #e6f4ea; color: #1e6b34; border: 1px solid #b7e1c4; padding: 7px 12px; margin-bottom: 12px; font-size: 12px; border-radius: 2px; }
     </style>
@@ -122,24 +127,32 @@
         {% endif %}
     {% endwith %}
 
-    <form method="POST" action="/lesson/{{ lesson.id }}" class="add-work-panel">
-        <input type="hidden" name="action" value="add_work_column">
-        <input type="hidden" name="period_id" value="{{ period_id }}">
-        <strong>+ Добавить колонку:</strong>
-        <select name="work_type">
-            <option value="control">Контрольная (К)</option>
-            <option value="test">Самостоятельная (С)</option>
-        </select>
-        <span>Вес (балл):</span>
-        <select name="work_weight">
-            <option value="1">1</option>
-            <option value="2">2</option>
-            <option value="3" selected>3</option>
-            <option value="4">4</option>
-            <option value="5">5</option>
-        </select>
-        <button type="submit" class="btn-add-col">+ Создать столбик</button>
-    </form>
+    {% if access_mode == 'attendance_only' %}
+        <div class="access-banner">
+            <strong>Режим посещаемости (чужой предмет):</strong> Вы можете просматривать оценки, тему и ДЗ, а изменять — только отсутствие/опоздание (<strong>Н, У, О</strong>) в колонке «Посещаемость».
+        </div>
+    {% endif %}
+
+    {% if access_mode == 'full' %}
+        <form method="POST" action="/lesson/{{ lesson.id }}" class="add-work-panel">
+            <input type="hidden" name="action" value="add_work_column">
+            <input type="hidden" name="period_id" value="{{ period_id }}">
+            <strong>+ Добавить колонку:</strong>
+            <select name="work_type">
+                <option value="control">Контрольная (К)</option>
+                <option value="test">Самостоятельная (С)</option>
+            </select>
+            <span>Вес (балл):</span>
+            <select name="work_weight">
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3" selected>3</option>
+                <option value="4">4</option>
+                <option value="5">5</option>
+            </select>
+            <button type="submit" class="btn-add-col">+ Создать столбик</button>
+        </form>
+    {% endif %}
 
     <form method="POST" action="/lesson/{{ lesson.id }}" id="lessonCardForm">
         <input type="hidden" name="period_id" value="{{ period_id }}">
@@ -161,13 +174,13 @@
                 </div>
                 <div class="info-row">
                     <div class="info-label">Тема урока</div>
-                    <div class="info-field"><input type="text" name="topic" value="{{ lesson.topic or '' }}" placeholder="Тема занятия..."></div>
+                    <div class="info-field"><input type="text" name="topic" value="{{ lesson.topic or '' }}" placeholder="Тема занятия..." {% if access_mode != 'full' %}readonly{% endif %}></div>
                 </div>
                 <div class="info-row">
                     <div class="info-label">Статус урока</div>
                     <div class="info-field">
                         <label style="cursor: pointer;">
-                            <input type="checkbox" name="is_held" {% if lesson.is_held == 1 %}checked{% endif %}> Урок проведен
+                            <input type="checkbox" name="is_held" {% if lesson.is_held == 1 %}checked{% endif %} {% if access_mode != 'full' %}disabled{% endif %}> Урок проведен
                         </label>
                     </div>
                 </div>
@@ -175,7 +188,7 @@
 
             <div class="homework-block">
                 <div class="homework-title">Домашнее задание на следующее занятие</div>
-                <textarea name="homework" placeholder="Текст домашнего задания...">{{ lesson.homework or '' }}</textarea>
+                <textarea name="homework" placeholder="Текст домашнего задания..." {% if access_mode != 'full' %}readonly{% endif %}>{{ lesson.homework or '' }}</textarea>
             </div>
         </div>
 
@@ -190,7 +203,9 @@
                             <th class="col-extra">
                                 <div>{% if w.lesson_type == 'control' %}Контрольная (К){% else %}Самостоятельная (С){% endif %}</div>
                                 <div style="font-size: 10px; opacity: 0.85;">вес: {{ w.weight }}</div>
-                                <button type="button" class="btn-del-header" onclick="deleteCol('{{ w.id }}')">✕ Удалить</button>
+                                {% if access_mode == 'full' %}
+                                    <button type="button" class="btn-del-header" onclick="deleteCol('{{ w.id }}')">✕ Удалить</button>
+                                {% endif %}
                             </th>
                         {% endfor %}
                         <th rowspan="2" class="col-attend">Посещаемость</th>
@@ -205,26 +220,27 @@
                 </thead>
                 <tbody>
                     {% for st in students %}
+                        {% set cur_cl = lesson_grades.get((st.id, lesson.id, 'class'), '') %}
+                        {% set att_locked = (access_mode == 'attendance_only' and cur_cl not in ['', 'Н', 'У', 'О']) %}
                         <tr>
                             <td class="cell-student">{{ loop.index }}. {{ st.fio }}</td>
                             <td class="cell-mark">
-                                <input type="text" name="class_grade_{{ st.id }}" class="asu-row-input col-group-class" data-col-class="col-group-class" value="{{ lesson_grades.get((st.id, lesson.id, 'class'), '') }}" maxlength="2" autocomplete="off">
+                                <input type="text" name="class_grade_{{ st.id }}" class="asu-row-input col-group-class" data-col-class="col-group-class" value="{{ cur_cl }}" maxlength="2" autocomplete="off" {% if access_mode != 'full' %}readonly{% endif %}>
                             </td>
                             <td class="cell-mark">
-                                <input type="text" name="hw_grade_{{ st.id }}" class="asu-row-input col-group-hw" data-col-class="col-group-hw" value="{{ lesson_grades.get((st.id, lesson.id, 'homework'), '') }}" maxlength="2" autocomplete="off">
+                                <input type="text" name="hw_grade_{{ st.id }}" class="asu-row-input col-group-hw" data-col-class="col-group-hw" value="{{ lesson_grades.get((st.id, lesson.id, 'homework'), '') }}" maxlength="2" autocomplete="off" {% if access_mode != 'full' %}readonly{% endif %}>
                             </td>
                             {% for w in extra_works %}
                                 <td class="cell-mark">
-                                    <input type="text" name="work_grade_{{ w.id }}_{{ st.id }}" class="asu-row-input col-group-{{ w.id }}" data-col-class="col-group-{{ w.id }}" value="{{ lesson_grades.get((st.id, w.id, 'class'), '') }}" maxlength="2" autocomplete="off">
+                                    <input type="text" name="work_grade_{{ w.id }}_{{ st.id }}" class="asu-row-input col-group-{{ w.id }}" data-col-class="col-group-{{ w.id }}" value="{{ lesson_grades.get((st.id, w.id, 'class'), '') }}" maxlength="2" autocomplete="off" {% if access_mode != 'full' %}readonly{% endif %}>
                                 </td>
                             {% endfor %}
                             <td class="cell-attend">
-                                {% set cur_att = lesson_grades.get((st.id, lesson.id, 'class'), '') %}
-                                <select name="attend_{{ st.id }}">
+                                <select name="attend_{{ st.id }}" {% if att_locked %}disabled{% endif %}>
                                     <option value="">▼</option>
-                                    <option value="Н" {% if cur_att == 'Н' %}selected{% endif %}>Н</option>
-                                    <option value="У" {% if cur_att == 'У' %}selected{% endif %}>У</option>
-                                    <option value="О" {% if cur_att == 'О' %}selected{% endif %}>О</option>
+                                    <option value="Н" {% if cur_cl == 'Н' %}selected{% endif %}>Н</option>
+                                    <option value="У" {% if cur_cl == 'У' %}selected{% endif %}>У</option>
+                                    <option value="О" {% if cur_cl == 'О' %}selected{% endif %}>О</option>
                                 </select>
                             </td>
                         </tr>
@@ -241,13 +257,13 @@
 </form>
 
 <script>
-    document.querySelectorAll('.asu-row-input').forEach(input => {
+    document.querySelectorAll('.asu-row-input:not([readonly])').forEach(input => {
         input.addEventListener('input', function() {
             let val = this.value.trim().toUpperCase();
             this.value = val;
             if (val.length >= 1) {
                 let colClass = this.getAttribute('data-col-class');
-                let inputsInSameCol = Array.from(document.querySelectorAll('.' + colClass));
+                let inputsInSameCol = Array.from(document.querySelectorAll('.' + colClass + ':not([readonly])'));
                 let currentIndex = inputsInSameCol.indexOf(this);
                 if (currentIndex !== -1 && currentIndex + 1 < inputsInSameCol.length) {
                     inputsInSameCol[currentIndex + 1].focus();
@@ -257,7 +273,7 @@
         });
         input.addEventListener('keydown', function(e) {
             let colClass = this.getAttribute('data-col-class');
-            let inputsInSameCol = Array.from(document.querySelectorAll('.' + colClass));
+            let inputsInSameCol = Array.from(document.querySelectorAll('.' + colClass + ':not([readonly])'));
             let currentIndex = inputsInSameCol.indexOf(this);
             if (e.key === 'ArrowDown' && currentIndex + 1 < inputsInSameCol.length) {
                 e.preventDefault();
